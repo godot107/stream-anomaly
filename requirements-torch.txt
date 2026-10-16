@@ -1,0 +1,3 @@
+# Only for the LSTM autoencoder (TODO.md step 3). CPU wheels are enough for NAB-sized series.
+-r requirements.txt
+torch>=2.5
