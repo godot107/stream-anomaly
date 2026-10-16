@@ -44,8 +44,8 @@ What this shows so far:
 - **Random Cut Forest is the only detector that clearly beats random alarms.** Its F1 more than doubles
   (0.24 vs 0.10), and it raises a quarter as many false alarms. The rolling z-score and Isolation Forest are
   no better than chance on this scoring.
-- The popular "point-adjusted" score ranks those three the other way round: random comes *first* and Random
-  Cut Forest last. A scoring rule that rewards chance can hide the one detector that works.
+- The popular "point-adjusted" score tells a different story: random comes *first* (0.69) and Random Cut
+  Forest only third (0.49). A scoring rule that rewards chance can hide the one detector that works.
 
 Next: why chance does so well, and whether Random Cut Forest's lead holds up per category and under stricter
 scoring.
