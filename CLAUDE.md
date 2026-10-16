@@ -50,6 +50,9 @@ delete that folder after changing a detector.
   means the alarm came early. Point-adjusted F1 is reported only to show how much it inflates scores; the
   random detector is the yardstick.
 - RCF is rrcf (pure Python, ~9 ms/point with 40 trees). Shingle size 8, tree size 256.
+- **Strict mode** (`evaluate.count(strict=True)`) counts only an early warning (an alarm between window start
+  and the labelled instant), and turns alarms into pages with a one-day cooldown; each page outside a window is
+  one false alarm. Do NOT merge bursts instead: an always-on alarm then scores about 1.0.
 - **A detector has skill only if it beats the random chance band** (200 seeds, each tuned and tested like a
   real detector), not one random draw.
 - Seeds: detectors SEED=0; split SEED=0; rrcf seeds the global numpy RNG.

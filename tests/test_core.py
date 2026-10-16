@@ -7,7 +7,7 @@ import pytest
 
 from streamanomaly.data import Series
 from streamanomaly.detectors import IForest, LSTMAutoencoder, RandomCutForest, RandomDetector, RollingZ, shingle
-from streamanomaly.evaluate import alarms, count, normalize, runs, summarize
+from streamanomaly.evaluate import alarms, count, normalize, pages, runs, summarize
 from streamanomaly.split import split_files
 
 HAS_TORCH = importlib.util.find_spec("torch") is not None
@@ -97,3 +97,27 @@ def test_split_is_by_file_and_disjoint():
     assert not set(tune) & set(test) and set(tune) | set(test) == set(names)
     assert {n.split("/")[0] for n in tune} == {"a", "b", "c"}
     assert "solo/x.csv" in test
+
+
+def test_strict_counts_only_early_alarms_and_pages_with_cooldown():
+    s = make_series(np.zeros(2000), windows=[(1000, 1100)], labels=[1050])
+    late = np.zeros(2000, bool)
+    late[1080] = True                       # inside the window but after the labelled instant
+    assert count(s, late).tp == 1
+    c = count(s, late, strict=True)
+    assert (c.tp, c.fn, c.fp) == (0, 1, 0)  # a late alarm is neither a catch nor a false alarm
+    noisy = np.zeros(2000, bool)
+    noisy[[400, 500, 600]] = True           # three bursts within a day: one page
+    assert count(s, noisy).fp == 3 and count(s, noisy, strict=True).fp == 1
+
+
+def test_always_on_alarm_is_punished_in_strict_mode():
+    s = make_series(np.zeros(3000), windows=[(1000, 1100)], labels=[1050])
+    c = count(s, alarms(np.ones(3000), 0.5, s.probation), strict=True)
+    assert c.tp == 1 and c.fp >= 8           # pages every 288 steps outside the window
+
+
+def test_pages_cooldown():
+    a = np.zeros(20, bool)
+    a[[2, 3, 5, 15, 16]] = True
+    np.testing.assert_array_equal(np.flatnonzero(pages(a, quiet=4)), [2, 15])

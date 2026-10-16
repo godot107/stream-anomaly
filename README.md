@@ -1,7 +1,7 @@
 # stream-anomaly: does your anomaly detector beat a coin flip?
 
-> **Status: in progress.** All five detectors are benchmarked and the EDA is done. Stricter scoring and the
-> write-up are next (see TODO.md).
+> **Status: analysis done.** Five detectors, three scoring rules and an EDA notebook are complete. The blog post
+> and walkthrough notebook are next (see TODO.md).
 
 ## The question
 
@@ -41,22 +41,35 @@ detectors. This project asks two plain questions:
 | Random Cut Forest | **0.24** | **0.20** | 0.30 | **96** | 0.49 |
 | LSTM autoencoder | **0.25** | **0.20** | 0.35 | 112 | 0.52 |
 
-### Is that better than luck?
+Strict "pager" F1 (early warning, one-day cooldown, threshold re-tuned on the held-out streams): random 0.10 ·
+rolling z-score **0.20** · Isolation Forest 0.13 · Random Cut Forest **0.21** · LSTM autoencoder **0.19**.
+
+### Is that better than luck, and does the scoring rule matter?
 
 To find out, the random detector was rerun with 200 different seeds, each tuned and tested exactly like the
-real detectors. The grey bars below are those 200 runs of pure luck.
+real detectors. The grey bars below are those 200 runs of pure luck. Each panel uses a different scoring
+rule:
+
+- **Event-level:** each incident is caught or missed, and each burst of false alarms counts once.
+- **Strict:** closer to a real on-call pager. An alarm only counts if it comes *before* the labelled moment,
+  and after a page the pager stays quiet for a day.
+- **Point-adjusted:** the common shortcut.
 
 ![Chance band](reports/figures/chance_band.png)
 
-- **Random Cut Forest and the LSTM autoencoder beat all 200 random runs** on event-level F1 (0.24 and 0.25,
-  against a random best of 0.17). Most of their skill is fewer false alarms.
-- **Those two are tied.** Resampling the test streams 2,000 times puts the LSTM's edge anywhere from -0.08 to
-  +0.13. A neural network trained on each stream buys nothing over a streaming forest that needs no
-  training. Both do beat the rolling z-score, and that interval excludes zero.
-- **The rolling z-score and Isolation Forest land at the median of luck** (about half of the random runs do
-  as well).
-- **The popular point-adjusted score can't tell anything apart.** Random runs span 0.04 to 0.78 on it, and
-  every real detector, including Random Cut Forest, sits inside that range.
+- **Event-level: Random Cut Forest (0.24) and the LSTM autoencoder (0.25) beat all 200 random runs.** The
+  rolling z-score and Isolation Forest land at the median of luck.
+- **Strict pager scoring: every detector beats luck, and the simple rolling z-score ties the fancy ones**
+  (0.20 vs 0.21 and 0.19). Resampling the test streams puts every gap between those three within noise.
+  - Why: the rolling z-score *chatters*. Near an incident it fires many short, separate alarm bursts, each
+    one a false alarm under event-level scoring. A one-day cooldown turns that chatter into a single page.
+  - Much of the fancy detectors' edge was simply raising fewer duplicate alarms.
+- **Point-adjusted F1 can't tell anything apart.** Random runs span 0.04 to 0.78 on it, and every real
+  detector sits inside that range.
+- **By category the numbers are too noisy to rank detectors.** Each category has only 4 to 21 test incidents.
+
+**Takeaway:** before deploying a learned detector, try a rolling z-score with an alarm cooldown. Score
+everything against a random detector, using the rule your on-call team will actually live with.
 
 ### Why luck does so well here (from the [EDA notebook](notebooks/eda.ipynb))
 

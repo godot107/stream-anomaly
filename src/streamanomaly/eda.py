@@ -56,9 +56,12 @@ def _random_seed_run(seed: int) -> dict:
     series = {n: data.load_series(n) for n in tune_names + test_names}
     rng = np.random.default_rng(seed)
     norms = {n: normalize(rng.standard_normal(len(s.frame)), s.probation) for n, s in series.items()}
-    th, _ = tune_threshold([series[n] for n in tune_names], norms)
-    m = evaluate([series[n] for n in test_names], norms, th)
-    return {"seed": seed, "threshold": th, **{k: m[k] for k in ("f1", "precision", "recall", "point_adjusted_f1")}}
+    tune, test = [series[n] for n in tune_names], [series[n] for n in test_names]
+    th, _ = tune_threshold(tune, norms)
+    m = evaluate(test, norms, th)
+    strict_th, _ = tune_threshold(tune, norms, strict=True)
+    return {"seed": seed, "threshold": th, **{k: m[k] for k in ("f1", "precision", "recall", "point_adjusted_f1")},
+            "strict_f1": evaluate(test, norms, strict_th, strict=True)["f1"]}
 
 
 def random_band(seeds: int = 100) -> pd.DataFrame:
@@ -68,9 +71,11 @@ def random_band(seeds: int = 100) -> pd.DataFrame:
         return pd.DataFrame(list(pool.map(_random_seed_run, range(1, seeds + 1))))
 
 
-def paired_bootstrap(det_a: str, det_b: str, results: dict, n_boot: int = 2000, seed: int = 0) -> dict:
+def paired_bootstrap(det_a: str, det_b: str, results: dict, n_boot: int = 2000, seed: int = 0,
+                     strict: bool = False) -> dict:
     """Event-F1 difference (a - b) on the test streams, resampling STREAMS with replacement (windows within a
-    stream are not independent). Each detector keeps the threshold it tuned on the tune streams."""
+    stream are not independent). Each detector keeps the threshold it tuned on the tune streams (for the
+    scoring mode in use)."""
     from .scores import scores_for
     from .detectors import DETECTORS
     from .evaluate import Counts, alarms, count, summarize
@@ -78,11 +83,12 @@ def paired_bootstrap(det_a: str, det_b: str, results: dict, n_boot: int = 2000, 
     _, test_names = split_files(data.series_names())
     per_file = {}
     for name in (det_a, det_b):
-        det, th = DETECTORS[name](), results[name]["threshold"]
+        det = DETECTORS[name]()
+        th = results[name]["strict_threshold" if strict else "threshold"]
         per_file[name] = []
         for n in test_names:
             s = data.load_series(n)
-            per_file[name].append(count(s, alarms(normalize(scores_for(det, s), s.probation), th, s.probation)))
+            per_file[name].append(count(s, alarms(normalize(scores_for(det, s), s.probation), th, s.probation), strict))
     rng = np.random.default_rng(seed)
     k = len(test_names)
 

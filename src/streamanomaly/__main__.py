@@ -49,18 +49,27 @@ def run(detector_names: list[str], limit: int | None) -> dict:
         norms = {n: normalize(scores_for(det, s), s.probation) for n, s in series.items()}
         th, tune_metrics = tune_threshold(tune, norms)
         leaky_th, leaky_metrics = tune_threshold(test, norms)  # contrast: threshold chosen on the test files
+        strict_th, _ = tune_threshold(tune, norms, strict=True)
+        by_category = {}
+        for s in test:
+            by_category.setdefault(s.category, []).append(s)
         results[name] = {
             "threshold": th,
             "tune": tune_metrics,
             "test": evaluate(test, norms, th),
             "leaky_threshold": leaky_th,
             "test_leaky": leaky_metrics,
+            "strict_threshold": strict_th,
+            "test_strict": evaluate(test, norms, strict_th, strict=True),
+            "test_by_category": {cat: evaluate(group, norms, th) for cat, group in sorted(by_category.items())},
+            "test_strict_by_category": {cat: evaluate(group, norms, strict_th, strict=True)
+                                        for cat, group in sorted(by_category.items())},
             "seconds": round(time.time() - t0, 1),
         }
         r = results[name]["test"]
         print(f"{name:10s} test F1 {r['f1']:.3f}  P {r['precision']:.3f}  R {r['recall']:.3f}  "
               f"false alarms {r['false_alarms']:4d}  point-adjusted F1 {r['point_adjusted_f1']:.3f}  "
-              f"| leaky F1 {leaky_metrics['f1']:.3f}")
+              f"| leaky F1 {leaky_metrics['f1']:.3f} | strict F1 {results[name]['test_strict']['f1']:.3f}")
 
     if limit:  # smoke runs never overwrite the real results
         return {"detectors": results}

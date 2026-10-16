@@ -63,11 +63,13 @@ def category_gallery(examples: dict[str, str]):
 
 
 def chance_band(band: pd.DataFrame, results: dict):
-    """Two panels with their own axes (never a dual axis): event-level F1 and point-adjusted F1.
-    Grey bars are 200 random detectors; coloured lines are the real detectors."""
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), facecolor=SURFACE)
-    panels = (("f1", "Event-level F1 (headline)"), ("point_adjusted_f1", "Point-adjusted F1 (common, inflated)"))
-    for ax, (col, title) in zip(axes, panels):
+    """Three panels, each with its own axes (never a dual axis): event-level F1, strict "pager" F1 and
+    point-adjusted F1. Grey bars are 200 random detectors; coloured lines are the real detectors."""
+    fig, axes = plt.subplots(1, 3, figsize=(15, 3.6), facecolor=SURFACE)
+    panels = (("f1", "test", "f1", "Event-level F1"),
+              ("strict_f1", "test_strict", "f1", "Strict F1 (early warning, 1-day page cooldown)"),
+              ("point_adjusted_f1", "test", "point_adjusted_f1", "Point-adjusted F1 (common, inflated)"))
+    for ax, (col, key, metric, title) in zip(axes, panels):
         _style(ax)
         bins = np.linspace(0, 1 if col == "point_adjusted_f1" else 0.3, 31)
         ax.hist(band[col], bins=bins, color=MUTED, alpha=0.55, rwidth=0.88, label="random detector, 200 seeds")
@@ -75,7 +77,7 @@ def chance_band(band: pd.DataFrame, results: dict):
         ax.axvspan(lo, hi, color=MUTED, alpha=0.10, linewidth=0, label="middle 95% of random")
         top = ax.get_ylim()[1]
         for i, (name, color) in enumerate(SERIES.items()):
-            x = results[name]["test"][col]
+            x = results[name][key][metric]
             ax.axvline(x, color=color, linewidth=2, label=LABELS[name])
             ax.text(x, top * (0.95 - 0.11 * i), f" {LABELS[name]} {x:.2f}", color=INK, fontsize=8, va="top")
         ax.set_title(title, loc="left", fontsize=10, color=INK)

@@ -18,9 +18,15 @@ Scaffold done (2026-10-16): download, four causal detectors, event-level scoring
      95% CI -0.08 to +0.13.
    - Both beat rolling_z and iforest; their CIs exclude 0.
    - Runs in about 50 s on 8 CPU processes.
-4. **Stricter scoring options:** an early-detection window (only the first half of the window counts), alarm
-   suppression after an alarm fires, and NAB's official scorer for comparability with published numbers.
-5. **Per-category results** (AWS CloudWatch vs Tweets vs Known cause) and a delay distribution plot.
+4. ~~Stricter scoring~~ **done** (`strict=True`): early warning only (alarm between window start and label),
+   plus a pager with a 288-step cooldown. Each page outside a window is one false alarm. Burst *merging* was
+   tried first and dropped: always-on alarms merged into one run and scored 0.98.
+   - Strict F1: random 0.10 (best of 200 seeds 0.12), rolling_z 0.20, iforest 0.13, rcf 0.21, lstm_ae 0.19.
+   - rcf, lstm_ae and rolling_z are tied (bootstrap CIs cross 0); rcf beats iforest.
+   - Still open: NAB's official sigmoid scorer, for comparability with published numbers.
+5. ~~Per-category results~~ **done** (in the notebook). Too noisy to rank (4 to 21 test windows per
+   category), and rankings flip between scoring rules.
+   - On the no-anomaly streams, random raises 33 false pages, RCF 1, LSTM 12, rolling_z and iforest 0.
 6. A plain-language README with results, blog.md, and an executed `walkthrough.ipynb` that imports src/.
 7. Optional cloud leg: replay one stream through a modern AWS path (#19's Kinesis Data Analytics *SQL* is
    being retired, so check the current replacement and its cost first). Tag per shared/TAGGING.md and set up a

@@ -106,8 +106,11 @@ The random detector was rerun with 200 different seeds. Each run was tuned and t
 detectors: the threshold was chosen on the tuning streams and the score reported on the test streams.
 Grey bars show the 200 random results; coloured lines are the real detectors.
 
-- **Event-level F1** (left) treats each incident as one catch or miss and each burst of false alarms as one
-  false alarm, like an on-call pager.
+- **Event-level F1** (left) treats each incident as one catch or miss, and each burst of false alarms as one
+  false alarm.
+- **Strict F1** (middle) is closer to a real on-call pager. An incident only counts as caught if the alarm
+  came **before** the labelled moment, as an early warning. After a page, the pager stays quiet for a day
+  and pages again if the alarm is still on, so a detector that alarms all the time is punished.
 - **Point-adjusted F1** (right) is a common shortcut: if any point in a window is flagged, every point in the
   window counts as caught."""),
     code("""band = eda.random_band(200)
@@ -133,30 +136,56 @@ related) 2,000 times and recompute the F1 difference each time. If the middle 95
 includes zero, the data cannot tell the two apart."""),
     code("""pairs = [("lstm_ae", "rcf"), ("rcf", "rolling_z"), ("lstm_ae", "rolling_z"), ("rcf", "iforest")]
 rows = []
-for a, b in pairs:
-    r = eda.paired_bootstrap(a, b, results)
-    rows.append({"comparison": f"{plots.LABELS[a]} minus {plots.LABELS[b]}", "F1 difference": r["diff"],
-                 "95% interval low": r["ci95"][0], "95% interval high": r["ci95"][1],
-                 "share of resamples where first is better": r["share_a_better"]})
-pd.DataFrame(rows).set_index("comparison")"""),
+for strict in (False, True):
+    for a, b in pairs:
+        r = eda.paired_bootstrap(a, b, results, strict=strict)
+        rows.append({"scoring": "strict" if strict else "event-level",
+                     "comparison": f"{plots.LABELS[a]} minus {plots.LABELS[b]}", "F1 difference": r["diff"],
+                     "95% low": r["ci95"][0], "95% high": r["ci95"][1]})
+pd.DataFrame(rows).set_index(["scoring", "comparison"])"""),
+    md("""Under event-level scoring, Random Cut Forest and the LSTM clearly beat the rolling z-score. Under strict
+scoring that gap disappears: all three are within noise of each other. The reason is that the rolling
+z-score **chatters**. Near an incident it fires many short, separate bursts, and each burst outside a window
+counts as a false alarm. A one-day pager cooldown collapses that chatter into a single page. So much of the
+"advantage" of the fancier detectors was that they raise fewer duplicate alarms, and a cooldown rule fixes that
+for free."""),
+    md("""## 7. Does it depend on the kind of stream?
+
+F1 by category on the test streams. **Read this with care:** each category has only 4 to 21 test windows,
+so one more catch or miss moves a number a lot, and the rankings change between the two scoring rules. For
+the streams with no incidents at all, F1 is meaningless, so the second table counts false alarms instead."""),
+    code("""names = ["random", "rolling_z", "iforest", "rcf", "lstm_ae"]
+tables = []
+for key, label in (("test_by_category", "event-level F1"), ("test_strict_by_category", "strict F1")):
+    t = pd.DataFrame({plots.LABELS[n]: {c: m["f1"] for c, m in results[n][key].items()} for n in names})
+    t.columns = pd.MultiIndex.from_product([[label], t.columns])
+    tables.append(t)
+by_cat = pd.concat(tables, axis=1)
+by_cat.insert(0, "test windows", pd.Series({c: m["windows"] for c, m in results["rcf"]["test_by_category"].items()}))
+display(by_cat.drop(index="artificialNoAnomaly").round(2))
+pd.DataFrame({plots.LABELS[n]: {"false alarms, event-level": results[n]["test_by_category"]["artificialNoAnomaly"]["false_alarms"],
+                                "false pages, strict": results[n]["test_strict_by_category"]["artificialNoAnomaly"]["false_alarms"]}
+              for n in names}).rename_axis("streams with no incidents")"""),
     md("""## What we learned
 
 - **The windows are generous.** About 11% of every scored stream is inside a window, so random alarms catch
-  about a fifth of the incidents (median over 200 seeds; the middle 95% of seeds catch 1% to 51%). Recall on its own means little on NAB; precision and false alarms carry
-  the signal.
-- **The rolling z-score and Isolation Forest sit at the median of chance** on event-level F1. Tuned this way,
-  they are no better than random alarms.
-- **Random Cut Forest (0.24) and the LSTM autoencoder (0.25) beat all 200 random runs** (random best about
-  0.17). Their skill shows up mostly as fewer false alarms.
-- **They are tied with each other.** The 95% interval for their difference runs from about -0.08 to +0.13. A
-  deep model trained on each stream's warm-up buys nothing over a streaming forest that needs no training.
+  about a fifth of the incidents (median over 200 seeds; the middle 95% of seeds catch 1% to 51%). Recall on
+  its own means little on NAB; precision and false alarms carry the signal.
 - **Point-adjusted F1 cannot separate anything.** Random detectors span roughly 0.04 to 0.78 on it, and every
-  real detector, Random Cut Forest included, sits inside that range. A paper that reports only point-adjusted
-  F1 with no random baseline is not telling you much.
-- **The anomalies are mostly the extreme points**, so the gap between detectors comes from how they handle
-  ordinary noise, not from finding subtle incidents.
+  real detector sits inside that range. A paper that reports only point-adjusted F1 with no random baseline
+  is not telling you much.
+- **Under event-level scoring, Random Cut Forest (0.24) and the LSTM autoencoder (0.25) beat all 200 random
+  runs.** The rolling z-score and Isolation Forest sit at the median of chance.
+- **Under strict "pager" scoring (early warning, one-day cooldown), every detector beats chance, and the
+  rolling z-score ties the fancy ones** (0.20 vs RCF 0.21 and LSTM 0.19; all intervals cross zero). Their
+  event-level edge was mostly fewer duplicate alarms, which a cooldown fixes.
+- **The anomalies are mostly the extreme points**, and some labels look wrong. The benchmark rewards staying
+  quiet through ordinary noise more than it rewards spotting subtle incidents.
+- **By category the numbers are too noisy to rank detectors** (4 to 21 test windows each).
 
-Next: stricter scoring (early detection, alarm suppression) and results by category."""),
+**Practical takeaway:** before deploying a learned detector, try a rolling z-score with an alarm cooldown,
+and score everything against a random detector with the scoring rule your on-call team will actually live
+with."""),
 ]
 
 nb = nbf.v4.new_notebook()

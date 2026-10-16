@@ -5,6 +5,11 @@ Event-level counting (the headline):
   - each run of consecutive alarms entirely outside every window is ONE false positive (a pager going off once);
   - detection delay = first alarm in the window minus the labelled anomaly instant, in steps (negative = early).
 
+Strict mode (`strict=True`) adds two rules: a window only counts as caught by an alarm between its start and the
+labelled instant (an early warning; later alarms in the window count neither way), and alarms become PAGES:
+a page fires on an alarm, then stays quiet for SUPPRESS steps; if the alarm is still on after that, it pages
+again. Each page outside every window is one false alarm, so an always-on alarm is punished, not rewarded.
+
 Point-adjusted F1 is reported only as a contrast. It marks every point of a window as detected once any one
 point is, which is known to let even a random detector look good (Kim et al. 2022). Nothing in the probation
 period is scored.
@@ -68,13 +73,30 @@ class Counts:
                       self.pa_tp + o.pa_tp, self.pa_fp + o.pa_fp, self.pa_fn + o.pa_fn)
 
 
-def count(series: Series, alarm: np.ndarray) -> Counts:
+SUPPRESS = 288  # one day of 5-minute readings
+
+
+def pages(alarm: np.ndarray, quiet: int = SUPPRESS) -> np.ndarray:
+    """Keep an alarm only if no page fired in the previous `quiet` steps (a pager with a cool-down)."""
+    out = np.zeros_like(alarm)
+    last = -quiet
+    for t in np.flatnonzero(alarm):
+        if t - last >= quiet:
+            out[t] = True
+            last = t
+    return out
+
+
+def count(series: Series, alarm: np.ndarray, strict: bool = False) -> Counts:
     spans = window_spans(series)
     in_window = np.zeros(len(alarm), dtype=bool)
     c = Counts(delays=[])
+    if strict:
+        alarm = pages(alarm)
     for start, end, label in spans:
         in_window[start:end + 1] = True
-        hits = np.flatnonzero(alarm[start:end + 1])
+        catch_end = max(start, min(label, end)) if strict else end
+        hits = np.flatnonzero(alarm[start:catch_end + 1])
         if len(hits):
             c.tp += 1
             c.delays.append(int(start + hits[0] - label))
@@ -82,7 +104,10 @@ def count(series: Series, alarm: np.ndarray) -> Counts:
         else:
             c.fn += 1
             c.pa_fn += end - start + 1
-    c.fp = sum(1 for a, b in runs(alarm) if not in_window[a:b + 1].any())
+    if strict:  # every page outside a window is one false alarm
+        c.fp = int((alarm & ~in_window).sum())
+    else:  # every burst entirely outside the windows is one false alarm
+        c.fp = sum(1 for a, b in runs(alarm) if not in_window[a:b + 1].any())
     c.pa_fp = int((alarm & ~in_window).sum())
     return c
 
@@ -109,15 +134,17 @@ def summarize(c: Counts) -> dict:
 THRESHOLDS = np.round(np.geomspace(1.0, 1e4, 81), 3)  # log grid: score scales differ wildly by detector
 
 
-def evaluate(series_list: list[Series], norms: dict[str, np.ndarray], threshold: float) -> dict:
+def evaluate(series_list: list[Series], norms: dict[str, np.ndarray], threshold: float,
+             strict: bool = False) -> dict:
     total = Counts(delays=[])
     for s in series_list:
-        total = total + count(s, alarms(norms[s.name], threshold, s.probation))
+        total = total + count(s, alarms(norms[s.name], threshold, s.probation), strict)
     return summarize(total)
 
 
-def tune_threshold(series_list: list[Series], norms: dict[str, np.ndarray]) -> tuple[float, dict]:
+def tune_threshold(series_list: list[Series], norms: dict[str, np.ndarray],
+                   strict: bool = False) -> tuple[float, dict]:
     """Best event-level F1 over THRESHOLDS. Call it on the TUNE files only; calling it on the test files is
     the leaky contrast (it is what tuning one threshold on the whole corpus does)."""
-    best = max(THRESHOLDS, key=lambda th: evaluate(series_list, norms, th)["f1"])
-    return float(best), evaluate(series_list, norms, best)
+    best = max(THRESHOLDS, key=lambda th: evaluate(series_list, norms, th, strict)["f1"])
+    return float(best), evaluate(series_list, norms, best, strict)
