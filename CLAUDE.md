@@ -16,7 +16,7 @@ pip install -r requirements-dev.txt  # + requirements-torch.txt for the LSTM aut
 pytest -q                            # offline, synthetic series
 PYTHONPATH=src python -m streamanomaly download
 PYTHONPATH=src python -m streamanomaly run --detectors random rolling_z iforest   # ~10 s
-PYTHONPATH=src python -m streamanomaly run --detectors rcf                        # ~10 min on 8 processes
+PYTHONPATH=src python -m streamanomaly run --detectors rcf                        # ~12 min on 8 processes
 ```
 
 Results: `reports/results/benchmark.json`, merged per detector. Scores are cached in data/scores/<detector>/;

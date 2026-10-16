@@ -38,13 +38,17 @@ detectors. This project asks two plain questions:
 | random | 0.10 | 0.06 | 0.31 | 388 | 0.69 |
 | rolling z-score | 0.11 | 0.08 | 0.15 | 131 | 0.31 |
 | Isolation Forest | 0.11 | 0.06 | 0.59 | 770 | 0.53 |
-| Random Cut Forest | *running* | | | | |
+| Random Cut Forest | **0.24** | **0.20** | 0.30 | **96** | 0.49 |
 
 What this shows so far:
-- Nothing clearly beats random on this scoring yet.
-- The popular "point-adjusted" score ranks the random detector *first*.
+- **Random Cut Forest is the only detector that clearly beats random alarms.** Its F1 more than doubles
+  (0.24 vs 0.10), and it raises a quarter as many false alarms. The rolling z-score and Isolation Forest are
+  no better than chance on this scoring.
+- The popular "point-adjusted" score ranks those three the other way round: random comes *first* and Random
+  Cut Forest last. A scoring rule that rewards chance can hide the one detector that works.
 
-Finding out why is the next step, before any model gets more complex.
+Next: why chance does so well, and whether Random Cut Forest's lead holds up per category and under stricter
+scoring.
 
 ## Run it
 

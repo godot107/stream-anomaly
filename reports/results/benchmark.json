@@ -193,6 +193,50 @@
         "fp": 536
       },
       "seconds": 0.7
+    },
+    "rcf": {
+      "threshold": 56.234,
+      "tune": {
+        "precision": 0.06832298136645963,
+        "recall": 0.4230769230769231,
+        "f1": 0.11764705882352942,
+        "windows": 26,
+        "detected": 11,
+        "false_alarms": 150,
+        "median_delay_steps": 0.0,
+        "point_adjusted_f1": 0.618208322289955,
+        "tp": 11,
+        "fn": 15,
+        "fp": 150
+      },
+      "test": {
+        "precision": 0.2,
+        "recall": 0.2962962962962963,
+        "f1": 0.23880597014925375,
+        "windows": 81,
+        "detected": 24,
+        "false_alarms": 96,
+        "median_delay_steps": 0.0,
+        "point_adjusted_f1": 0.4870365520595608,
+        "tp": 24,
+        "fn": 57,
+        "fp": 96
+      },
+      "leaky_threshold": 63.096,
+      "test_leaky": {
+        "precision": 0.24358974358974358,
+        "recall": 0.2345679012345679,
+        "f1": 0.2389937106918239,
+        "windows": 81,
+        "detected": 19,
+        "false_alarms": 59,
+        "median_delay_steps": 0.0,
+        "point_adjusted_f1": 0.4152829149287794,
+        "tp": 19,
+        "fn": 62,
+        "fp": 59
+      },
+      "seconds": 727.6
     }
   }
 }

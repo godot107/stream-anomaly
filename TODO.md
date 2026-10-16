@@ -6,7 +6,7 @@ Scaffold done (2026-10-16): download, four causal detectors, event-level scoring
    windows; window widths versus file length; how many anomalies a human could spot by eye (the Wu & Keogh
    "trivial" check); and where the probation period ends.
 2. **Read the first run critically.** Preliminary numbers: random, rolling_z and iforest all score event F1 of
-   about 0.10. Random has the best point-adjusted F1 (0.69). Work out why. NAB windows are wide (10% of each file
+   about 0.10; RCF scores 0.24 (P 0.20, 96 false alarms, threshold 56). Random has the best point-adjusted F1 (0.69). Work out why. NAB windows are wide (10% of each file
    split across its anomalies), so one random alarm lands in a window easily. Measure that directly: the
    chance a random alarm falls in a window, by file.
 3. **LSTM autoencoder** (requirements-torch.txt): train on probation windows and score by reconstruction error.
