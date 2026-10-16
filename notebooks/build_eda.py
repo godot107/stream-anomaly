@@ -115,7 +115,7 @@ band.to_csv(ROOT / "reports" / "results" / "random_band.csv", index=False)
 results = json.loads((ROOT / "reports" / "results" / "benchmark.json").read_text())["detectors"]
 plots.chance_band(band, results);"""),
     code("""rows = []
-for name in ("rolling_z", "iforest", "rcf"):
+for name in ("rolling_z", "iforest", "rcf", "lstm_ae"):
     t = results[name]["test"]
     rows.append({"detector": plots.LABELS[name], "event F1": t["f1"],
                  "random seeds beating it (event F1)": (band.f1 >= t["f1"]).mean(),
@@ -125,6 +125,20 @@ q = band[["f1", "point_adjusted_f1"]].quantile([.025, .5, .975])
 display(pd.DataFrame(rows).set_index("detector"))
 print("Random detector, 200 seeds (2.5% / median / 97.5%):")
 q"""),
+    md("""## 6. Is the winner really better, or just lucky on these streams?
+
+Random Cut Forest and the LSTM autoencoder both clear the chance band. To compare two detectors with each
+other, we resample the **test streams** (not individual windows, since windows in the same stream are
+related) 2,000 times and recompute the F1 difference each time. If the middle 95% of those differences
+includes zero, the data cannot tell the two apart."""),
+    code("""pairs = [("lstm_ae", "rcf"), ("rcf", "rolling_z"), ("lstm_ae", "rolling_z"), ("rcf", "iforest")]
+rows = []
+for a, b in pairs:
+    r = eda.paired_bootstrap(a, b, results)
+    rows.append({"comparison": f"{plots.LABELS[a]} minus {plots.LABELS[b]}", "F1 difference": r["diff"],
+                 "95% interval low": r["ci95"][0], "95% interval high": r["ci95"][1],
+                 "share of resamples where first is better": r["share_a_better"]})
+pd.DataFrame(rows).set_index("comparison")"""),
     md("""## What we learned
 
 - **The windows are generous.** About 11% of every scored stream is inside a window, so random alarms catch
@@ -132,16 +146,17 @@ q"""),
   the signal.
 - **The rolling z-score and Isolation Forest sit at the median of chance** on event-level F1. Tuned this way,
   they are no better than random alarms.
-- **Random Cut Forest beats all 200 random runs** (event F1 0.24 against a random best of about 0.17). It is
-  the only detector here with real skill, and the skill shows up mostly as fewer false alarms.
+- **Random Cut Forest (0.24) and the LSTM autoencoder (0.25) beat all 200 random runs** (random best about
+  0.17). Their skill shows up mostly as fewer false alarms.
+- **They are tied with each other.** The 95% interval for their difference runs from about -0.08 to +0.13. A
+  deep model trained on each stream's warm-up buys nothing over a streaming forest that needs no training.
 - **Point-adjusted F1 cannot separate anything.** Random detectors span roughly 0.04 to 0.78 on it, and every
   real detector, Random Cut Forest included, sits inside that range. A paper that reports only point-adjusted
   F1 with no random baseline is not telling you much.
 - **The anomalies are mostly the extreme points**, so the gap between detectors comes from how they handle
   ordinary noise, not from finding subtle incidents.
 
-Next: the LSTM autoencoder, then stricter scoring (early detection, alarm suppression) and results by
-category."""),
+Next: stricter scoring (early detection, alarm suppression) and results by category."""),
 ]
 
 nb = nbf.v4.new_notebook()

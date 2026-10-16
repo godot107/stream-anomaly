@@ -66,3 +66,33 @@ def random_band(seeds: int = 100) -> pd.DataFrame:
     detector needs to clear this band, not one lucky (or unlucky) random draw."""
     with ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
         return pd.DataFrame(list(pool.map(_random_seed_run, range(1, seeds + 1))))
+
+
+def paired_bootstrap(det_a: str, det_b: str, results: dict, n_boot: int = 2000, seed: int = 0) -> dict:
+    """Event-F1 difference (a - b) on the test streams, resampling STREAMS with replacement (windows within a
+    stream are not independent). Each detector keeps the threshold it tuned on the tune streams."""
+    from .scores import scores_for
+    from .detectors import DETECTORS
+    from .evaluate import Counts, alarms, count, summarize
+
+    _, test_names = split_files(data.series_names())
+    per_file = {}
+    for name in (det_a, det_b):
+        det, th = DETECTORS[name](), results[name]["threshold"]
+        per_file[name] = []
+        for n in test_names:
+            s = data.load_series(n)
+            per_file[name].append(count(s, alarms(normalize(scores_for(det, s), s.probation), th, s.probation)))
+    rng = np.random.default_rng(seed)
+    k = len(test_names)
+
+    def f1(counts, idx):
+        total = Counts(delays=[])
+        for i in idx:
+            total = total + counts[i]
+        return summarize(total)["f1"]
+
+    observed = f1(per_file[det_a], range(k)) - f1(per_file[det_b], range(k))
+    diffs = np.array([f1(per_file[det_a], idx) - f1(per_file[det_b], idx)
+                      for idx in (rng.integers(0, k, k) for _ in range(n_boot))])
+    return {"diff": observed, "ci95": tuple(np.quantile(diffs, [0.025, 0.975])), "share_a_better": (diffs > 0).mean()}

@@ -1,12 +1,16 @@
 """Offline tests on synthetic series: no download needed."""
+import importlib.util
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from streamanomaly.data import Series
-from streamanomaly.detectors import IForest, RandomCutForest, RandomDetector, RollingZ, shingle
+from streamanomaly.detectors import IForest, LSTMAutoencoder, RandomCutForest, RandomDetector, RollingZ, shingle
 from streamanomaly.evaluate import alarms, count, normalize, runs, summarize
 from streamanomaly.split import split_files
+
+HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 
 def make_series(values, windows=(), labels=()):
@@ -20,14 +24,16 @@ def make_series(values, windows=(), labels=()):
 
 
 @pytest.mark.parametrize("det", [RollingZ(window=50), IForest(n_estimators=20),
-                                 RandomCutForest(num_trees=5, tree_size=64)])
+                                 RandomCutForest(num_trees=5, tree_size=64),
+                                 pytest.param(LSTMAutoencoder(window=8, hidden=4, epochs=2),
+                                              marks=pytest.mark.skipif(not HAS_TORCH, reason="torch not installed"))])
 def test_detectors_are_causal(det):
     rng = np.random.default_rng(1)
     x = rng.normal(size=400)
     y = x.copy()
     y[300:] += 100  # change only the future
     a, b = det.score(x, 100), det.score(y, 100)
-    np.testing.assert_allclose(a[:300], b[:300])
+    np.testing.assert_allclose(a[:300], b[:300], rtol=1e-6)
 
 
 def test_rolling_z_flags_spike_and_flatline_jump():

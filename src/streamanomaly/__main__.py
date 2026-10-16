@@ -3,7 +3,7 @@
 python -m streamanomaly download
 python -m streamanomaly run [--detectors rolling_z iforest rcf random] [--limit N]
 
-Scores are cached per (detector, file) in data/scores, so RCF (slow, pure Python) runs once.
+Scores are cached per (detector, file) in data/scores (scores.py), so RCF runs once.
 """
 from __future__ import annotations
 
@@ -16,26 +16,14 @@ from concurrent.futures import ProcessPoolExecutor
 for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):  # one BLAS thread per worker
     os.environ.setdefault(_v, "1")
 
-import numpy as np
-
 from . import data
 from .data import ROOT
 from .detectors import DETECTORS
 from .evaluate import evaluate, normalize, tune_threshold
+from .scores import scores_for
 from .split import split_files
 
-SCORES_DIR = ROOT / "data" / "scores"
 RESULTS_DIR = ROOT / "reports" / "results"
-
-
-def scores_for(detector, series) -> np.ndarray:
-    path = SCORES_DIR / detector.name / (series.name.replace("/", "__") + ".npy")
-    if path.exists():
-        return np.load(path)
-    s = detector.score(series.values, series.probation)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.save(path, s)
-    return s
 
 
 def _score_job(args):

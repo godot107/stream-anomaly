@@ -1,3 +1,4 @@
-# Only for the LSTM autoencoder (TODO.md step 3). CPU wheels are enough for NAB-sized series.
+# Only for the LSTM autoencoder. CPU wheels are enough for NAB-sized series:
+#   pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
 -r requirements.txt
-torch>=2.5
+torch==2.14.1

@@ -12,8 +12,12 @@ Scaffold done (2026-10-16): download, four causal detectors, event-level scoring
    - rolling_z and iforest sit at the random median. RCF (0.24) beats all 200 seeds.
    - Point-adjusted F1 for random spans 0.04 to 0.78, so it separates nothing.
    - Possible follow-up: a per-file breakdown of where RCF's advantage comes from.
-3. **LSTM autoencoder** (requirements-torch.txt): train on probation windows and score by reconstruction error.
-   It must pass the causality test.
+3. ~~LSTM autoencoder~~ **done**.
+   - Trained only on the probation period (last 20% held out for early stopping), with a 32-step window.
+   - Event F1 0.25, the same as RCF 0.24. The paired bootstrap over test streams gives a difference of +0.015,
+     95% CI -0.08 to +0.13.
+   - Both beat rolling_z and iforest; their CIs exclude 0.
+   - Runs in about 50 s on 8 CPU processes.
 4. **Stricter scoring options:** an early-detection window (only the first half of the window counts), alarm
    suppression after an alarm fires, and NAB's official scorer for comparability with published numbers.
 5. **Per-category results** (AWS CloudWatch vs Tweets vs Known cause) and a delay distribution plot.

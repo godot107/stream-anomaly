@@ -94,13 +94,70 @@ class RandomCutForest:
 
 
 class LSTMAutoencoder:
-    """Planned: LSTM autoencoder trained on probation-period windows; score = reconstruction error.
-    Needs requirements-torch.txt. See TODO.md."""
+    """LSTM encoder-decoder (Malhotra et al. 2016) trained only on the probation period. Each step t is
+    described by the `window` values ending at t; the score is the mean squared reconstruction error of that
+    window. The last 20% of probation windows (in time order) is held out for early stopping.
+    Needs requirements-torch.txt."""
 
     name = "lstm_ae"
 
+    def __init__(self, window: int = 32, hidden: int = 32, epochs: int = 60, patience: int = 8):
+        self.window, self.hidden, self.epochs, self.patience = window, hidden, epochs, patience
+
     def score(self, values: np.ndarray, probation: int) -> np.ndarray:
-        raise NotImplementedError("LSTM autoencoder is not built yet (TODO.md, step 3)")
+        import torch
+        from torch import nn
+
+        torch.manual_seed(SEED)
+        torch.set_num_threads(1)  # parallelism comes from the process pool, one file per worker
+
+        ref = values[:probation]
+        sd = ref.std() or 1.0
+        x = shingle((values - ref.mean()) / sd, self.window)  # row t = the window ending at t (causal)
+        x = torch.tensor(x, dtype=torch.float32).unsqueeze(-1)  # (n, window, 1)
+
+        class AE(nn.Module):
+            def __init__(self, hidden):
+                super().__init__()
+                self.enc = nn.LSTM(1, hidden, batch_first=True)
+                self.dec = nn.LSTM(hidden, hidden, batch_first=True)
+                self.out = nn.Linear(hidden, 1)
+
+            def forward(self, seq):
+                _, (h, _) = self.enc(seq)
+                z = h[-1].unsqueeze(1).repeat(1, seq.shape[1], 1)  # the code, fed at every step
+                y, _ = self.dec(z)
+                return self.out(y)
+
+        model = AE(self.hidden)
+        opt = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
+        loss_fn = nn.MSELoss()
+        train_rows = x[self.window - 1:probation]  # skip the padded start
+        cut = int(0.8 * len(train_rows))
+        train, val = train_rows[:cut], train_rows[cut:]
+        gen = torch.Generator().manual_seed(SEED)
+        best, best_state, stale = float("inf"), None, 0
+        for _ in range(self.epochs):
+            model.train()
+            for idx in torch.randperm(len(train), generator=gen).split(64):
+                opt.zero_grad()
+                loss = loss_fn(model(train[idx]), train[idx])
+                loss.backward()
+                opt.step()
+            model.eval()
+            with torch.no_grad():
+                v = loss_fn(model(val), val).item()
+            if v < best - 1e-6:
+                best, best_state, stale = v, {k: t.clone() for k, t in model.state_dict().items()}, 0
+            else:
+                stale += 1
+                if stale >= self.patience:
+                    break
+        model.load_state_dict(best_state)
+        model.eval()
+        with torch.no_grad():
+            err = torch.cat([((model(b) - b) ** 2).mean(dim=(1, 2)) for b in x.split(4096)])
+        return err.numpy().astype(float)
 
 
 DETECTORS = {d.name: d for d in (RandomDetector, RollingZ, IForest, RandomCutForest, LSTMAutoencoder)}

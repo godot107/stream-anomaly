@@ -10,11 +10,12 @@ from .data import ROOT
 
 FIG_DIR = ROOT / "reports" / "figures"
 
-# Reference palette (validated: categorical slots 1-3 pass CVD and normal-vision checks on the light surface;
-# aqua is below 3:1 contrast, so every mark is also direct-labelled and the numbers are in a table).
+# Reference palette (validated: categorical slots 1-4 pass CVD and normal-vision checks on the light surface;
+# aqua and yellow are below 3:1 contrast, so every mark is also direct-labelled and the numbers are in a table).
 SURFACE, INK, INK_2, MUTED = "#fcfcfb", "#0b0b0b", "#52514e", "#898781"
-SERIES = {"rolling_z": "#2a78d6", "iforest": "#eb6834", "rcf": "#1baf7a"}
-LABELS = {"random": "Random", "rolling_z": "Rolling z-score", "iforest": "Isolation Forest", "rcf": "Random Cut Forest"}
+SERIES = {"rolling_z": "#2a78d6", "iforest": "#eb6834", "rcf": "#1baf7a", "lstm_ae": "#eda100"}
+LABELS = {"random": "Random", "rolling_z": "Rolling z-score", "iforest": "Isolation Forest", "rcf": "Random Cut Forest",
+          "lstm_ae": "LSTM autoencoder"}
 WINDOW = "#eb6834"  # labelled incident windows
 PROBATION = "#e4e3df"
 
@@ -76,11 +77,13 @@ def chance_band(band: pd.DataFrame, results: dict):
         for i, (name, color) in enumerate(SERIES.items()):
             x = results[name]["test"][col]
             ax.axvline(x, color=color, linewidth=2, label=LABELS[name])
-            ax.text(x, top * (0.95 - 0.12 * i), f" {LABELS[name]} {x:.2f}", color=INK, fontsize=8, va="top")
+            ax.text(x, top * (0.95 - 0.11 * i), f" {LABELS[name]} {x:.2f}", color=INK, fontsize=8, va="top")
         ax.set_title(title, loc="left", fontsize=10, color=INK)
         ax.set_xlabel("F1 on test streams", fontsize=8, color=INK_2)
         ax.set_ylabel("random seeds", fontsize=8, color=INK_2)
-    axes[0].legend(loc="center right", frameon=False, fontsize=7, labelcolor=INK_2)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels), frameon=False, fontsize=8,
+               labelcolor=INK_2, bbox_to_anchor=(0.5, -0.06))
     fig.tight_layout()
     _save(fig, "chance_band.png")
     return fig

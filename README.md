@@ -1,7 +1,7 @@
 # stream-anomaly: does your anomaly detector beat a coin flip?
 
-> **Status: in progress.** Four detectors are benchmarked and the EDA is done. The LSTM autoencoder, stricter
-> scoring and the write-up are next (see TODO.md).
+> **Status: in progress.** All five detectors are benchmarked and the EDA is done. Stricter scoring and the
+> write-up are next (see TODO.md).
 
 ## The question
 
@@ -39,6 +39,7 @@ detectors. This project asks two plain questions:
 | rolling z-score | 0.11 | 0.08 | 0.15 | 131 | 0.31 |
 | Isolation Forest | 0.11 | 0.06 | 0.59 | 770 | 0.53 |
 | Random Cut Forest | **0.24** | **0.20** | 0.30 | **96** | 0.49 |
+| LSTM autoencoder | **0.25** | **0.20** | 0.35 | 112 | 0.52 |
 
 ### Is that better than luck?
 
@@ -47,8 +48,11 @@ real detectors. The grey bars below are those 200 runs of pure luck.
 
 ![Chance band](reports/figures/chance_band.png)
 
-- **Random Cut Forest beats all 200 random runs** on event-level F1 (0.24 against a random best of 0.17). It
-  is the only detector here with real skill, and most of that skill is fewer false alarms.
+- **Random Cut Forest and the LSTM autoencoder beat all 200 random runs** on event-level F1 (0.24 and 0.25,
+  against a random best of 0.17). Most of their skill is fewer false alarms.
+- **Those two are tied.** Resampling the test streams 2,000 times puts the LSTM's edge anywhere from -0.08 to
+  +0.13. A neural network trained on each stream buys nothing over a streaming forest that needs no
+  training. Both do beat the rolling z-score, and that interval excludes zero.
 - **The rolling z-score and Isolation Forest land at the median of luck** (about half of the random runs do
   as well).
 - **The popular point-adjusted score can't tell anything apart.** Random runs span 0.04 to 0.78 on it, and
@@ -75,6 +79,8 @@ pip install -r requirements-dev.txt
 pytest -q
 PYTHONPATH=src python -m streamanomaly download
 PYTHONPATH=src python -m streamanomaly run
+pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu   # optional
+PYTHONPATH=src python -m streamanomaly run --detectors lstm_ae
 ```
 
 ## Background

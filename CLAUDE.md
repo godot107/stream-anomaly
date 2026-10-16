@@ -17,16 +17,19 @@ pytest -q                            # offline, synthetic series
 PYTHONPATH=src python -m streamanomaly download
 PYTHONPATH=src python -m streamanomaly run --detectors random rolling_z iforest   # ~10 s
 PYTHONPATH=src python -m streamanomaly run --detectors rcf                        # ~12 min on 8 processes
+PYTHONPATH=src python -m streamanomaly run --detectors lstm_ae                    # ~1 min, needs torch (CPU)
 ```
 
 Results: `reports/results/benchmark.json`, merged per detector. Scores are cached in data/scores/<detector>/;
 delete that folder after changing a detector.
+`eda.paired_bootstrap` compares two detectors by resampling test STREAMS.
 
 ## Layout
 
 - `data.py`: NAB registry and downloader (the single source of truth; mirrors are raw GitHub, then jsDelivr).
-- `detectors.py`: causal detectors with `score(values, probation)`: random, rolling_z, iforest, rcf, and an
-  lstm_ae stub.
+- `detectors.py`: causal detectors with `score(values, probation)`: random, rolling_z, iforest, rcf and
+  lstm_ae.
+- `scores.py`: the per-(detector, file) score cache.
 - `evaluate.py`: normalization, alarms, event-level counting, point-adjusted contrast, threshold tuning.
 - `split.py`: tune/test split by FILE, stratified by category.
 - `eda.py`: window coverage, the one-liner "trivial anomaly" test, and the 200-seed random chance band.
