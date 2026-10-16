@@ -10,7 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from . import data
+from . import data, nab_score
 from .evaluate import evaluate, normalize, tune_threshold, window_spans
 from .split import split_files
 
@@ -60,8 +60,12 @@ def _random_seed_run(seed: int) -> dict:
     th, _ = tune_threshold(tune, norms)
     m = evaluate(test, norms, th)
     strict_th, _ = tune_threshold(tune, norms, strict=True)
+    nab = {}
+    for paged in (False, True):
+        nab_th, _ = nab_score.tune(tune, norms, "standard", paged)
+        nab["nab_standard" + ("_paged" if paged else "")] = nab_score.corpus_score(test, norms, nab_th, "standard", paged)
     return {"seed": seed, "threshold": th, **{k: m[k] for k in ("f1", "precision", "recall", "point_adjusted_f1")},
-            "strict_f1": evaluate(test, norms, strict_th, strict=True)["f1"]}
+            "strict_f1": evaluate(test, norms, strict_th, strict=True)["f1"], **nab}
 
 
 def random_band(seeds: int = 100) -> pd.DataFrame:

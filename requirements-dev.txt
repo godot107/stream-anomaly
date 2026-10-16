@@ -3,3 +3,4 @@ pytest>=8
 nbformat>=5.10
 nbconvert>=7.16
 ipykernel>=6.29
+cfn-lint>=1.20

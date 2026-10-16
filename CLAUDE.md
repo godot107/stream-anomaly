@@ -5,7 +5,8 @@ Dec 2022), an MLS-cert lab that ran Kinesis's RANDOM_CUT_FOREST on a synthetic s
 scores. **Question: on labelled real-world streams, does a fancy detector beat a rolling z-score, and does
 the usual way of scoring anomaly detectors tell the truth?**
 
-Data: Numenta Anomaly Benchmark (NAB), 58 series and 116 labelled windows, pinned to commit `ea702d7`. It is
+Data: Numenta Anomaly Benchmark (NAB), 58 series and 116 labelled windows, pinned to commit `ea702d7`.
+Cloud leg (built, not deployed): infra/ + deploy/, see COSTS.md. It is
 downloaded at runtime into data/nab and never committed.
 
 ## Run
@@ -30,6 +31,11 @@ delete that folder after changing a detector.
 - `detectors.py`: causal detectors with `score(values, probation)`: random, rolling_z, iforest, rcf and
   lstm_ae.
 - `scores.py`: the per-(detector, file) score cache.
+- `nab_score.py`: NAB's official scorer (ported and validated). It reports test (tuned on tune streams) and
+  corpus_tuned (NAB practice), raw and paged, for 3 profiles.
+- `aws/handler.py`: the Lambda, pure Python. It must stay page-for-page equal to the offline pipeline
+  (tests/test_aws_parity.py).
+- `aws/cli.py`: replay / verify / reset against the deployed stack. It needs boto3 (requirements-aws.txt).
 - `evaluate.py`: normalization, alarms, event-level counting, point-adjusted contrast, threshold tuning.
 - `split.py`: tune/test split by FILE, stratified by category.
 - `eda.py`: window coverage, the one-liner "trivial anomaly" test, and the 200-seed random chance band.
@@ -41,8 +47,9 @@ delete that folder after changing a detector.
 
 ## Key decisions
 
-- **Causal only.** Score[t] uses values[0..t]. The probation period (the first 15%, as in NAB) is the only data
-  a detector may fit on, and it is never scored. A test checks causality by changing future values.
+- **Causal only.** Score[t] uses values[0..t]. The probation period is NAB's rule: 15% of rows, capped at 750
+  (nab/sweeper.py). It is the only data a detector may fit on, and it is never scored. (Until 2026-10-16 it was
+  an uncapped 15%; see reports/results/sensitivity_uncapped_warmup.json.) A test checks causality by changing future values.
 - **Scores are normalized per file** with a robust z-score against the probation period, so one global
   threshold works across files.
 - **Thresholds are tuned on the tune files and reported on the test files.** `test_leaky` (threshold chosen on

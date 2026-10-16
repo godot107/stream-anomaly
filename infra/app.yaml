@@ -1,0 +1,138 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  stream-anomaly live pager: a Kinesis stream of readings, a Lambda that runs the rolling z-score with a one-day
+  page cooldown (the detector that tied Random Cut Forest and an LSTM under pager scoring), DynamoDB for its
+  state and pages, and SNS for page emails. About $0.015/hour while deployed (one shard); tear down with
+  deploy/down.sh. See COSTS.md.
+
+Parameters:
+  CodeBucket:
+    Type: String
+    Description: Bucket holding the Lambda zip (output of artifacts.yaml).
+  CodeKey:
+    Type: String
+    Description: Object key of the Lambda zip (content-hashed by deploy.sh, so a code change redeploys).
+  Threshold:
+    Type: Number
+    Default: 44.668
+    Description: >-
+      Page threshold on the normalized rolling z-score. Default = the strict-mode threshold tuned on the tuning
+      streams (reports/results/benchmark.json, rolling_z.strict_threshold).
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional address for page emails (confirm the SNS subscription email). Empty = pages only in DynamoDB.
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  Readings:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      Name: stream-anomaly-readings
+      StreamModeDetails: { StreamMode: PROVISIONED }   # one shard: ~$0.015/h; on-demand bills more per hour
+      ShardCount: 1
+      RetentionPeriodHours: 24                         # default retention; longer retention costs extra
+      StreamEncryption: { EncryptionType: KMS, KeyId: alias/aws/kinesis }
+
+  State:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: stream-anomaly-state
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+
+  Pages:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: stream-anomaly-pages
+
+  PagesEmail:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref Pages
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  DetectorLogs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/stream-anomaly-detector
+      RetentionInDays: 7
+
+  DetectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: detector
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow   # read this stream only
+                Action: [kinesis:DescribeStream, kinesis:DescribeStreamSummary, kinesis:GetRecords,
+                         kinesis:GetShardIterator, kinesis:ListShards, kinesis:ListStreams,
+                         kinesis:SubscribeToShard]
+                Resource: !GetAtt Readings.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:BatchWriteItem]
+                Resource: !GetAtt State.Arn
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref Pages
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${DetectorLogs.Arn}"
+
+  Detector:
+    Type: AWS::Lambda::Function
+    DependsOn: DetectorLogs
+    Properties:
+      FunctionName: stream-anomaly-detector
+      Description: Rolling z-score + one-day page cooldown over Kinesis readings (src/streamanomaly/aws/handler.py)
+      Runtime: python3.13
+      Architectures: [arm64]          # cheaper per GB-second than x86
+      Handler: handler.lambda_handler
+      MemorySize: 256
+      Timeout: 60
+      Role: !GetAtt DetectorRole.Arn
+      Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref State
+          TOPIC_ARN: !If [HasEmail, !Ref Pages, ""]
+          THRESHOLD: !Ref Threshold
+
+  ReadingsToDetector:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt Readings.Arn
+      FunctionName: !Ref Detector
+      StartingPosition: TRIM_HORIZON
+      BatchSize: 500
+      MaximumBatchingWindowInSeconds: 1
+      ParallelizationFactor: 1        # one batch at a time per shard: readings stay in order
+      MaximumRetryAttempts: 3         # the handler skips already-processed indices, so retries are safe
+      BisectBatchOnFunctionError: false
+
+Outputs:
+  StreamName: { Value: !Ref Readings }
+  TableName: { Value: !Ref State }
+  TopicArn: { Value: !Ref Pages }
+  FunctionName: { Value: !Ref Detector }

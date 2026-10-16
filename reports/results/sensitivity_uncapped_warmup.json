@@ -1,0 +1,35 @@
+{
+  "note": "Same pipeline with the warm-up as an uncapped 15% of each stream (commit 6952efc), before aligning with NAB (15% capped at 750 rows). Kept for the sensitivity comparison.",
+  "detectors": {
+    "random": {
+      "event_f1": 0.10121457489878541,
+      "strict_f1": 0.09485094850948508,
+      "point_adjusted_f1": 0.6866009374494909,
+      "test_windows": 81
+    },
+    "rolling_z": {
+      "event_f1": 0.10714285714285715,
+      "strict_f1": 0.1973094170403587,
+      "point_adjusted_f1": 0.31028241929374134,
+      "test_windows": 81
+    },
+    "iforest": {
+      "event_f1": 0.10678531701890989,
+      "strict_f1": 0.13218390804597702,
+      "point_adjusted_f1": 0.530418588151827,
+      "test_windows": 81
+    },
+    "rcf": {
+      "event_f1": 0.23880597014925375,
+      "strict_f1": 0.20779220779220783,
+      "point_adjusted_f1": 0.4870365520595608,
+      "test_windows": 81
+    },
+    "lstm_ae": {
+      "event_f1": 0.25339366515837103,
+      "strict_f1": 0.19081272084805653,
+      "point_adjusted_f1": 0.5230689176688251,
+      "test_windows": 81
+    }
+  }
+}

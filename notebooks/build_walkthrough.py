@@ -23,10 +23,13 @@ Random Cut Forest, an LSTM autoencoder) actually beat a simple rule, and does th
 tell the truth?
 
 **The short answer.**
-- Two of the sophisticated detectors (Random Cut Forest and the LSTM autoencoder) do beat random alarms.
-- But scored the way an on-call engineer would experience them, the simple rule ties them once it is given a
-  one-day cooldown between pages.
+- Scored the way an on-call engineer would experience them (early warning, one-day cooldown between pages),
+  every detector beats random alarms. The simple rule ties Random Cut Forest and the LSTM autoencoder.
+- On the benchmark's own official score, with the same cooldown, the learned detectors beat luck and the
+  simple rule only just reaches its edge.
 - The score most papers report (point-adjusted F1) cannot tell any detector apart from random alarms.
+- Some results are fragile. One innocent-looking setting, the length of the warm-up, moves Random Cut
+  Forest's event-level score from 0.24 to 0.03.
 
 This notebook walks one real stream through the whole pipeline, then zooms out to the full benchmark. All the
 logic lives in `src/streamanomaly`; this notebook only calls it. The companion `eda.ipynb` looks at the
@@ -58,8 +61,8 @@ Each incident is marked twice:
 - a **labelled instant**: when it happened;
 - a **window** around that instant. An alarm anywhere in the window counts as catching it.
 
-The first 15% of the stream is a **warm-up period**. Detectors may learn what "normal" looks like from it,
-and nothing in it is scored."""),
+The start of the stream is a **warm-up period**: NAB's rule is the first 15%, capped at 750 readings
+(about 2.6 days here). Detectors may learn what "normal" looks like from it, and nothing in it is scored."""),
     code("""s = data.load_series(STREAM)
 print(f"{len(s.frame):,} readings from {s.frame.timestamp.iloc[0]:%Y-%m-%d} to {s.frame.timestamp.iloc[-1]:%Y-%m-%d}")
 print(f"warm-up: first {s.probation:,} readings; {len(s.windows)} labelled windows")
@@ -104,14 +107,13 @@ for name in ("random", "rolling_z", "iforest", "rcf", "lstm_ae"):
 pd.DataFrame(rows).set_index("detector")"""),
     md("""What one stream shows:
 
-- **The first window is inside the warm-up**, so it is not scored. That leaves three incidents.
-- **Random "catches" all three**, by paging 62 times, 56 of them false. Catching incidents means nothing on its
-  own; the false pages are the cost.
+- **Random "catches" three of the four incidents** by paging 61 times, 54 of them false. Catching incidents
+  means nothing on its own; the false pages are the cost.
 - **One threshold for all streams is a blunt tool.** The rolling z-score clearly reacts to the crash in
   mid-December, but its threshold was tuned across every stream, and a jump that is huge here is ordinary
-  noise elsewhere. Isolation Forest's score here never reaches its threshold.
-- **The LSTM autoencoder gives early warning of two of the three incidents**, at the price of several false
-  pages. At least one of those (the dip in early February) looks like a real event that simply has no label.
+  noise elsewhere. Isolation Forest's score here flattens out below its threshold.
+- **The LSTM autoencoder gives early warning of three of the four incidents**, with 4 false pages. At least
+  one of those (the dip in early February) looks like a real event that simply has no label.
 
 One stream is an anecdote. The rest of the notebook asks what holds across the benchmark."""),
     md("""## 4. Across the whole benchmark
@@ -124,6 +126,10 @@ its own threshold. Each detector is scored three ways:
 - **Strict (pager):** early warning only, with a one-day cooldown, as in section 3.
 - **Point-adjusted:** a common shortcut in papers. If any point of a window is flagged, every point of the
   window counts as caught.
+- **NAB's official score:** the benchmark's own scoring function (ported in `nab_score.py`), from 0 (never
+  alarms) to 100 (perfect). It rewards early detection and charges a little for every alarm point outside a
+  window. It is shown with the same page cooldown; on raw alarms it punishes every detector here heavily (see
+  `eda.ipynb`).
 
 *Precision* is the share of alarms (or pages) that were real. *Recall* is the share of incidents caught.
 *F1* combines the two into one number between 0 and 1."""),
@@ -134,7 +140,8 @@ for name in ("random", "rolling_z", "iforest", "rcf", "lstm_ae"):
                  "event F1": t["f1"], "event precision": t["precision"], "event recall": t["recall"],
                  "false alarms": t["false_alarms"],
                  "strict F1": st["f1"], "false pages": st["false_alarms"],
-                 "point-adjusted F1": t["point_adjusted_f1"]})
+                 "point-adjusted F1": t["point_adjusted_f1"],
+                 "NAB score (paged)": RESULTS[name]["nab"]["standard_paged"]["test"]})
 table = pd.DataFrame(rows).set_index("detector")
 table"""),
     md("""## 5. Is any of that better than luck?
@@ -144,13 +151,19 @@ different seeds, each tuned and tested exactly like the real detectors (in `eda.
 200 runs; coloured lines are the real detectors."""),
     code("""band = pd.read_csv(ROOT / "reports" / "results" / "random_band.csv")
 plots.chance_band(band, RESULTS);
-luck = pd.DataFrame({"event F1": band.f1, "strict F1": band.strict_f1, "point-adjusted F1": band.point_adjusted_f1})
+luck = pd.DataFrame({"event F1": band.f1, "strict F1": band.strict_f1, "point-adjusted F1": band.point_adjusted_f1,
+                     "NAB score (paged)": band.nab_standard_paged})
 luck.quantile([0.025, 0.5, 0.975, 1.0]).rename(index={0.025: "2.5%", 0.5: "median", 0.975: "97.5%", 1.0: "best of 200"})"""),
-    md("""- **Event-level (left):** Random Cut Forest and the LSTM beat all 200 random runs. The rolling z-score and
-  Isolation Forest land right at the median of luck.
-- **Strict (middle):** every detector beats luck, and the rolling z-score jumps up to join the leaders.
-- **Point-adjusted (right):** random runs spread from about 0.04 to 0.78, and every real detector sits inside
-  that range. This score cannot separate skill from luck on NAB."""),
+    md("""- **Event-level (top left):**
+  - Only the LSTM beats all 200 random runs.
+  - The rolling z-score and Isolation Forest land inside the range of luck.
+  - Random Cut Forest falls *below* it: the threshold it tuned on the tuning streams barely fires on the test
+    streams. With a longer warm-up the same detector scored 0.24 (see `eda.ipynb`, section 8).
+- **Strict (top right):** every detector beats luck, and the rolling z-score joins the leaders.
+- **Point-adjusted (bottom left):** random runs spread from about 0.08 to 0.78, and every real detector sits
+  inside that range or below it. This score cannot separate skill from luck on NAB.
+- **NAB's official score (bottom right):** Isolation Forest, Random Cut Forest and the LSTM beat all 200
+  random runs. The rolling z-score is at the edge of luck (7% of random runs score higher)."""),
     md("""## 6. Is the leader really better, or just lucky on these streams?
 
 To compare two detectors, resample the 39 test streams with replacement 2,000 times and recompute the F1
@@ -158,15 +171,16 @@ difference each time. Whole streams are resampled, not individual incidents, bec
 stream are related. If the middle 95% of differences includes zero, the data cannot tell the two apart."""),
     code("""rows = []
 for strict in (False, True):
-    for a, b in (("rcf", "rolling_z"), ("lstm_ae", "rolling_z"), ("lstm_ae", "rcf")):
+    for a, b in (("rcf", "rolling_z"), ("lstm_ae", "rolling_z"), ("lstm_ae", "rcf"), ("rcf", "iforest")):
         r = eda.paired_bootstrap(a, b, RESULTS, strict=strict)
         rows.append({"scoring": "strict" if strict else "event-level",
                      "comparison": f"{plots.LABELS[a]} minus {plots.LABELS[b]}",
                      "F1 difference": r["diff"], "95% low": r["ci95"][0], "95% high": r["ci95"][1],
                      "tells them apart?": "yes" if r["ci95"][0] > 0 or r["ci95"][1] < 0 else "no"})
 pd.DataFrame(rows).set_index(["scoring", "comparison"])"""),
-    md("""Under event-level scoring, both learned detectors are genuinely better than the rolling z-score. Under
-strict scoring, none of the three can be told apart.
+    md("""Under event-level scoring, the LSTM is genuinely better than the rolling z-score, and Random Cut Forest is
+genuinely *worse*. Under strict scoring, none of the three can be told apart, and Random Cut Forest beats
+Isolation Forest.
 
 **Why the gap closes.** The rolling z-score *chatters*: near anything unusual, it fires many short, separate
 bursts of alarms, and event-level scoring counts each burst outside a window as a false alarm. A one-day
@@ -177,12 +191,15 @@ simply raising fewer duplicate alarms, and a cooldown rule gives the simple dete
 1. **Always score against a random detector, over many seeds.** On NAB, random alarms catch about a fifth of
    incidents, because the windows cover about 11% of every stream.
 2. **Don't trust point-adjusted F1.** It ranks a coin flip alongside everything else.
-3. **Score with the rule your on-call team will live with.** The ranking of detectors changed when the scoring
-   matched how pages actually reach people.
-4. **Try the simple baseline with a cooldown first.** Here it matched a streaming forest and a neural network.
+3. **Dedupe alarms before you compare detectors.** A cooldown between pages changed every ranking, and NAB's
+   own score punishes undeduplicated alarms heavily.
+4. **Try the simple baseline with a cooldown first.** On strict scoring it matched a streaming forest and a
+   neural network. On NAB's score the learned detectors keep a modest edge.
+5. **Report more than one reasonable scoring rule.** A single setting moved one detector from good to worse
+   than random.
 
 **Limits.**
-- One benchmark, 81 test incidents. Per-category results are too noisy to rank (see `eda.ipynb`).
+- One benchmark, 88 test incidents. Per-category results are too noisy to rank (see `eda.ipynb`).
 - Some NAB labels look wrong, which caps every detector's score.
 - One global threshold per detector. Per-stream thresholds would help every detector, and the simple one
   most.

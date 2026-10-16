@@ -8,6 +8,10 @@ so tools/prior_art_scan.py does not apply. Survey papers and the NAB scoreboard 
 - **Lavin & Ahmad (2015), "Evaluating Real-time Anomaly Detection Algorithms — the Numenta Anomaly
   Benchmark".** Defines the windows, the probation period and NAB's own score, which rewards early detection
   and uses one threshold tuned per profile across the whole corpus.
+- **Ahmad et al. (2017), "Unsupervised real-time anomaly detection for streaming data".** NAB's main paper.
+  - The scoreboard in NAB's README (v1.0) lists: Random Cut Forest 51.7, windowed Gaussian 39.6, Random 11.0
+    (seed range 7.95-16.83) and Null 0, on the standard profile.
+  - Those thresholds are tuned on the whole corpus, and the probation period is capped at 750 rows.
 - **Wu & Keogh (2021), "Current Time Series Anomaly Detection Benchmarks are Flawed and are Creating the
   Illusion of Progress".** Many benchmark anomalies are "trivial" (solvable with one line of code), some labels
   are wrong, and anomalies cluster near the end of series (run-to-failure bias). NAB is one of the benchmarks

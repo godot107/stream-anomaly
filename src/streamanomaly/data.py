@@ -26,9 +26,10 @@ USER_AGENT = "stream-anomaly/0.1 (contact@willieman.com)"
 WINDOWS_FILE = "labels/combined_windows.json"
 LABELS_FILE = "labels/combined_labels.json"
 
-# NAB convention: the first 15% of each file is a "probationary period". Detectors may learn from it, and it
-# is never scored.
+# NAB convention (nab/sweeper.py): the probationary period is the first 15% of each file, capped at 750 rows.
+# Detectors may learn from it, and it is never scored.
 PROBATION_FRACTION = 0.15
+PROBATION_CAP = 750
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ class Series:
 
 
 def probation_length(n: int) -> int:
-    return int(PROBATION_FRACTION * n)
+    return min(int(PROBATION_FRACTION * n), PROBATION_CAP)
 
 
 def _fetch(rel: str) -> bytes:

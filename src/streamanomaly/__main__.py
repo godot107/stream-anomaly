@@ -19,6 +19,7 @@ for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):  # one
 from . import data
 from .data import ROOT
 from .detectors import DETECTORS
+from . import nab_score
 from .evaluate import evaluate, normalize, tune_threshold
 from .scores import scores_for
 from .split import split_files
@@ -64,12 +65,27 @@ def run(detector_names: list[str], limit: int | None) -> dict:
             "test_by_category": {cat: evaluate(group, norms, th) for cat, group in sorted(by_category.items())},
             "test_strict_by_category": {cat: evaluate(group, norms, strict_th, strict=True)
                                         for cat, group in sorted(by_category.items())},
+            "nab": {},
             "seconds": round(time.time() - t0, 1),
         }
+        everything = tune + test
+        for profile in nab_score.PROFILES:
+            for paged in (False, True):
+                nab_th, nab_tune = nab_score.tune(tune, norms, profile, paged)
+                corpus_th, corpus = nab_score.tune(everything, norms, profile, paged)  # NAB's own practice
+                results[name]["nab"][profile + ("_paged" if paged else "")] = {
+                    "threshold": nab_th, "tune": nab_tune,
+                    "test": nab_score.corpus_score(test, norms, nab_th, profile, paged),
+                    "corpus_tuned_threshold": corpus_th, "corpus_tuned": corpus,
+                }
         r = results[name]["test"]
         print(f"{name:10s} test F1 {r['f1']:.3f}  P {r['precision']:.3f}  R {r['recall']:.3f}  "
               f"false alarms {r['false_alarms']:4d}  point-adjusted F1 {r['point_adjusted_f1']:.3f}  "
-              f"| leaky F1 {leaky_metrics['f1']:.3f} | strict F1 {results[name]['test_strict']['f1']:.3f}")
+              f"| leaky F1 {leaky_metrics['f1']:.3f} | strict F1 {results[name]['test_strict']['f1']:.3f} "
+              f"| NAB std test {results[name]['nab']['standard']['test']:.1f} "
+              f"(paged {results[name]['nab']['standard_paged']['test']:.1f}) corpus-tuned "
+              f"{results[name]['nab']['standard']['corpus_tuned']:.1f} "
+              f"(paged {results[name]['nab']['standard_paged']['corpus_tuned']:.1f})")
 
     if limit:  # smoke runs never overwrite the real results
         return {"detectors": results}

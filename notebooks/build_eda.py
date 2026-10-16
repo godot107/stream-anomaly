@@ -44,8 +44,9 @@ pd.set_option("display.precision", 3)"""),
 a pure false-alarm test. The rest are real: AWS server metrics, online ad prices, known machine failures,
 road traffic and Twitter mention counts.
 
-The first 15% of every stream is a **warm-up**. Detectors may learn from it, and it is never scored. Windows
-that end inside the warm-up are dropped, which leaves 107 of NAB's 116."""),
+Each stream starts with a **warm-up**, following NAB's own rule: the first 15% of the stream, capped at 750
+readings. Detectors may learn from it, and it is never scored. All 116 of NAB's windows end after the
+warm-up."""),
     code("""wt = eda.window_table()
 summary = wt.groupby("category").agg(
     streams=("file", "size"), median_length=("length", "median"), windows=("windows", "sum"),
@@ -73,18 +74,19 @@ print(f"Share of scored points inside a window: {scored.coverage.mean():.1%} on 
 print(f"Median window width: {scored.mean_width.median():.0f} points")"""),
     md("""**What that does to random alarms.** Suppose a detector raises alarms completely at random, on a
 fraction *q* of points. A window of width *w* is "caught" if at least one alarm lands inside it, which
-happens with probability 1 − (1 − q)^w. With the threshold the random detector tuned, q ≈ 0.24%. For a
-300-point window that is a coin flip:"""),
-    code("""for q in (0.001, 0.0024, 0.005):
+happens with probability 1 − (1 − q)^w. With the threshold the random detector typically tunes, q ≈ 0.08%,
+which catches a 300-point window about one time in five. Alarm a little more often and it quickly becomes a
+coin flip:"""),
+    code("""for q in (0.0008, 0.0024, 0.005):
     print(f"alarm on {q:.2%} of points -> chance of catching a 300-point window: {1 - (1 - q) ** 300:.0%}")"""),
     md("""## 3. Are the incidents near the end of the stream?
 
 Some benchmarks record machines "run to failure", so the incident is almost always at the end, and a
-detector can score well just by alarming late. If the labels were spread evenly over the scored part
-(15–100%), about 29% would fall in the last quarter."""),
+detector can score well just by alarming late. If the labels were spread evenly over the scored part of
+each stream, a little over a quarter (about 26–29%) would fall in the last quarter."""),
     code("""pos = np.concatenate(scored.label_positions.values)
 print(f"{len(pos)} labelled incidents; quartiles of position: {np.quantile(pos, [.25, .5, .75]).round(2)}")
-print(f"Share in the last quarter of the stream: {(pos > .75).mean():.0%} (even spread would give ~29%)")"""),
+print(f"Share in the last quarter of the stream: {(pos > .75).mean():.0%} (even spread would give ~26-29%)")"""),
     md("""No strong run-to-failure bias: the incidents are spread through the streams."""),
     md("""## 4. Could a one-line rule find the incidents?
 
@@ -106,35 +108,39 @@ The random detector was rerun with 200 different seeds. Each run was tuned and t
 detectors: the threshold was chosen on the tuning streams and the score reported on the test streams.
 Grey bars show the 200 random results; coloured lines are the real detectors.
 
-- **Event-level F1** (left) treats each incident as one catch or miss, and each burst of false alarms as one
+- **Event-level F1** (top left) treats each incident as one catch or miss, and each burst of false alarms as one
   false alarm.
-- **Strict F1** (middle) is closer to a real on-call pager. An incident only counts as caught if the alarm
+- **Strict F1** (top right) is closer to a real on-call pager. An incident only counts as caught if the alarm
   came **before** the labelled moment, as an early warning. After a page, the pager stays quiet for a day
   and pages again if the alarm is still on, so a detector that alarms all the time is punished.
-- **Point-adjusted F1** (right) is a common shortcut: if any point in a window is flagged, every point in the
-  window counts as caught."""),
+- **Point-adjusted F1** (bottom left) is a common shortcut: if any point in a window is flagged, every point in
+  the window counts as caught.
+- **NAB's official score** (bottom right) is the benchmark's own scoring function, ported from its source
+  (section 8). It rewards early detection, and charges a small cost for every alarm point outside a window.
+  This panel uses the pager cooldown, because without it NAB's per-point charges swamp everything (section 8)."""),
     code("""band = eda.random_band(200)
 band.to_csv(ROOT / "reports" / "results" / "random_band.csv", index=False)
 results = json.loads((ROOT / "reports" / "results" / "benchmark.json").read_text())["detectors"]
 plots.chance_band(band, results);"""),
     code("""rows = []
 for name in ("rolling_z", "iforest", "rcf", "lstm_ae"):
-    t = results[name]["test"]
-    rows.append({"detector": plots.LABELS[name], "event F1": t["f1"],
-                 "random seeds beating it (event F1)": (band.f1 >= t["f1"]).mean(),
+    t, st, nab = results[name]["test"], results[name]["test_strict"], results[name]["nab"]["standard_paged"]["test"]
+    rows.append({"detector": plots.LABELS[name],
+                 "event F1": t["f1"], "beaten by (share of seeds)": (band.f1 >= t["f1"]).mean(),
+                 "strict F1": st["f1"], "beaten by ": (band.strict_f1 >= st["f1"]).mean(),
                  "point-adjusted F1": t["point_adjusted_f1"],
-                 "random seeds beating it (point-adjusted)": (band.point_adjusted_f1 >= t["point_adjusted_f1"]).mean()})
-q = band[["f1", "point_adjusted_f1"]].quantile([.025, .5, .975])
+                 "beaten by  ": (band.point_adjusted_f1 >= t["point_adjusted_f1"]).mean(),
+                 "NAB (paged)": nab, "beaten by   ": (band.nab_standard_paged >= nab).mean()})
+q = band[["f1", "strict_f1", "point_adjusted_f1", "nab_standard_paged"]].quantile([.025, .5, .975])
 display(pd.DataFrame(rows).set_index("detector"))
 print("Random detector, 200 seeds (2.5% / median / 97.5%):")
 q"""),
     md("""## 6. Is the winner really better, or just lucky on these streams?
 
-Random Cut Forest and the LSTM autoencoder both clear the chance band. To compare two detectors with each
-other, we resample the **test streams** (not individual windows, since windows in the same stream are
+To compare two detectors with each other, we resample the **test streams** (not individual windows, since windows in the same stream are
 related) 2,000 times and recompute the F1 difference each time. If the middle 95% of those differences
 includes zero, the data cannot tell the two apart."""),
-    code("""pairs = [("lstm_ae", "rcf"), ("rcf", "rolling_z"), ("lstm_ae", "rolling_z"), ("rcf", "iforest")]
+    code("""pairs = [("lstm_ae", "rcf"), ("rcf", "rolling_z"), ("lstm_ae", "rolling_z"), ("rcf", "iforest"), ("lstm_ae", "iforest")]
 rows = []
 for strict in (False, True):
     for a, b in pairs:
@@ -143,15 +149,19 @@ for strict in (False, True):
                      "comparison": f"{plots.LABELS[a]} minus {plots.LABELS[b]}", "F1 difference": r["diff"],
                      "95% low": r["ci95"][0], "95% high": r["ci95"][1]})
 pd.DataFrame(rows).set_index(["scoring", "comparison"])"""),
-    md("""Under event-level scoring, Random Cut Forest and the LSTM clearly beat the rolling z-score. Under strict
-scoring that gap disappears: all three are within noise of each other. The reason is that the rolling
-z-score **chatters**. Near an incident it fires many short, separate bursts, and each burst outside a window
-counts as a false alarm. A one-day pager cooldown collapses that chatter into a single page. So much of the
-"advantage" of the fancier detectors was that they raise fewer duplicate alarms, and a cooldown rule fixes that
-for free."""),
+    md("""- **Event-level:** the LSTM autoencoder beats every other detector. Random Cut Forest does *worse* than
+  the rolling z-score: the threshold it tuned on the tuning streams barely fires on the test streams (section 8
+  shows how fragile that is).
+- **Strict:** the rolling z-score, Random Cut Forest and the LSTM are within noise of each other, and both
+  learned detectors beat Isolation Forest.
+
+Why does the rolling z-score catch up under strict scoring? It **chatters**. Near anything unusual it fires
+many short, separate bursts, and each burst outside a window counts as a false alarm. A one-day pager cooldown
+collapses that chatter into a single page. Much of the learned detectors' advantage was raising fewer duplicate
+alarms, and a cooldown rule gives the simple detector that for free."""),
     md("""## 7. Does it depend on the kind of stream?
 
-F1 by category on the test streams. **Read this with care:** each category has only 4 to 21 test windows,
+F1 by category on the test streams. **Read this with care:** each category has at most 24 test windows,
 so one more catch or miss moves a number a lot, and the rankings change between the two scoring rules. For
 the streams with no incidents at all, F1 is meaningless, so the second table counts false alarms instead."""),
     code("""names = ["random", "rolling_z", "iforest", "rcf", "lstm_ae"]
@@ -166,26 +176,77 @@ display(by_cat.drop(index="artificialNoAnomaly").round(2))
 pd.DataFrame({plots.LABELS[n]: {"false alarms, event-level": results[n]["test_by_category"]["artificialNoAnomaly"]["false_alarms"],
                                 "false pages, strict": results[n]["test_strict_by_category"]["artificialNoAnomaly"]["false_alarms"]}
               for n in names}).rename_axis("streams with no incidents")"""),
+    md("""## 8. NAB's official score, and how fragile the numbers are
+
+NAB ships its own scoring function (`nab/sweeper.py`), ported here in `nab_score.py` and checked against
+NAB's own anchors. Unit tests confirm that a perfect detector scores 100 and one that never alarms scores 0.
+Recreating NAB's random detector exactly gives 8.2 / 0.0 / 19.4 on the three profiles, inside the ranges NAB
+publishes for random (7.95–16.8, −1.6–2.1, 11.3–23.7).
+
+The score rewards early detection inside a window and charges a small penalty for **every alarm point**
+outside a window. Two numbers are shown for each profile:
+
+- **test:** the threshold is tuned on the tuning streams and scored on the test streams (the honest number);
+- **corpus-tuned:** NAB's own practice, where the threshold is tuned on all 58 streams and scored on the same
+  58. This is the number to compare with NAB's published scoreboard.
+
+Each is shown on raw alarms and after the one-day page cooldown."""),
+    code("""rows = []
+for name in names:
+    for profile in ("standard", "reward_low_FP_rate", "reward_low_FN_rate"):
+        raw, paged = results[name]["nab"][profile], results[name]["nab"][profile + "_paged"]
+        rows.append({"detector": plots.LABELS[name], "profile": profile,
+                     "test (raw alarms)": raw["test"], "test (paged)": paged["test"],
+                     "corpus-tuned (raw)": raw["corpus_tuned"], "corpus-tuned (paged)": paged["corpus_tuned"]})
+nab_table = pd.DataFrame(rows).set_index(["profile", "detector"]).sort_index(level=0, sort_remaining=False)
+nab_table.round(1)"""),
+    md("""- **On raw alarms, NAB's score punishes our detectors heavily.** The LSTM's error stays high for hours
+  after something odd, and NAB charges every one of those points. Detectors built for NAB fire single spikes.
+- **With the page cooldown, Isolation Forest, Random Cut Forest and the LSTM beat all 200 random runs.**
+  The rolling z-score does not quite clear luck (section 5).
+- **Ours are lower than NAB's scoreboard.** On the corpus-tuned standard profile with the cooldown, our Random
+  Cut Forest scores about 36, against 51.7 on the scoreboard. The scoreboard's NAB-tuned windowed Gaussian
+  scores 39.6, against about 30 for our rolling z-score. Those entries used their own settings and
+  post-processing; ours use defaults, one cooldown rule, and thresholds tuned like everything else here.
+
+**How fragile is a single number?** Before aligning the warm-up with NAB's rule, it was an uncapped 15% of
+each stream; for the long Twitter streams that is about 2,400 readings instead of 750. Everything else was the
+same. The comparison:"""),
+    code("""old = json.loads((ROOT / "reports" / "results" / "sensitivity_uncapped_warmup.json").read_text())["detectors"]
+pd.DataFrame({plots.LABELS[n]: {"event F1, uncapped warm-up": old[n]["event_f1"],
+                                "event F1, NAB warm-up": results[n]["test"]["f1"],
+                                "strict F1, uncapped warm-up": old[n]["strict_f1"],
+                                "strict F1, NAB warm-up": results[n]["test_strict"]["f1"]} for n in names}).T.round(3)"""),
+    md("""- **Random Cut Forest's event-level F1 swings from 0.24 to 0.03.** Its scores are normalized against the
+  warm-up, and with a short warm-up that normalization is noisy, so the threshold tuned on the tuning streams
+  no longer fits the test streams. Tuned on the test streams themselves, it still scores 0.23.
+- **The strict scores barely move** (by at most 0.035), and the three leaders stay tied.
+
+One evaluation choice that looks harmless can flip a headline result, so it is worth reporting more than one."""),
     md("""## What we learned
 
 - **The windows are generous.** About 11% of every scored stream is inside a window, so random alarms catch
-  about a fifth of the incidents (median over 200 seeds; the middle 95% of seeds catch 1% to 51%). Recall on
+  about a fifth of the incidents (median over 200 seeds; the middle 95% of seeds catch 2% to 48%). Recall on
   its own means little on NAB; precision and false alarms carry the signal.
-- **Point-adjusted F1 cannot separate anything.** Random detectors span roughly 0.04 to 0.78 on it, and every
-  real detector sits inside that range. A paper that reports only point-adjusted F1 with no random baseline
-  is not telling you much.
-- **Under event-level scoring, Random Cut Forest (0.24) and the LSTM autoencoder (0.25) beat all 200 random
-  runs.** The rolling z-score and Isolation Forest sit at the median of chance.
-- **Under strict "pager" scoring (early warning, one-day cooldown), every detector beats chance, and the
-  rolling z-score ties the fancy ones** (0.20 vs RCF 0.21 and LSTM 0.19; all intervals cross zero). Their
-  event-level edge was mostly fewer duplicate alarms, which a cooldown fixes.
+- **Point-adjusted F1 cannot separate anything.** Random detectors span roughly 0.08 to 0.78 on it, and every
+  real detector sits inside that range or below it. A paper that reports only point-adjusted F1 with no random
+  baseline is not telling you much.
+- **Event-level F1 is fragile.** The LSTM autoencoder (0.27) is the only detector that beats chance under it,
+  and Random Cut Forest's score depends heavily on the warm-up length (0.24 or 0.03).
+- **Strict "pager" scoring (early warning, one-day cooldown) is the stable result.** Every detector beats
+  chance under it. The rolling z-score (0.22), Random Cut Forest (0.23) and the LSTM (0.22) cannot be told
+  apart, and the same holds with the other warm-up rule.
+- **NAB's official score**, with the same cooldown, puts the three learned detectors (30–33) above all 200
+  random runs (best 29). The rolling z-score (23.5) sits at the edge of luck.
 - **The anomalies are mostly the extreme points**, and some labels look wrong. The benchmark rewards staying
   quiet through ordinary noise more than it rewards spotting subtle incidents.
-- **By category the numbers are too noisy to rank detectors** (4 to 21 test windows each).
+- **By category the numbers are too noisy to rank detectors.**
 
-**Practical takeaway:** before deploying a learned detector, try a rolling z-score with an alarm cooldown,
-and score everything against a random detector with the scoring rule your on-call team will actually live
-with."""),
+**Practical takeaway:**
+- Dedupe alarms with a cooldown before anything else.
+- Start from the simple baseline.
+- Score everything against a random detector, under more than one reasonable scoring rule, including the one
+  your on-call team will actually live with."""),
 ]
 
 nb = nbf.v4.new_notebook()

@@ -63,29 +63,37 @@ def category_gallery(examples: dict[str, str]):
 
 
 def chance_band(band: pd.DataFrame, results: dict):
-    """Three panels, each with its own axes (never a dual axis): event-level F1, strict "pager" F1 and
-    point-adjusted F1. Grey bars are 200 random detectors; coloured lines are the real detectors."""
-    fig, axes = plt.subplots(1, 3, figsize=(15, 3.6), facecolor=SURFACE)
-    panels = (("f1", "test", "f1", "Event-level F1"),
-              ("strict_f1", "test_strict", "f1", "Strict F1 (early warning, 1-day page cooldown)"),
-              ("point_adjusted_f1", "test", "point_adjusted_f1", "Point-adjusted F1 (common, inflated)"))
-    for ax, (col, key, metric, title) in zip(axes, panels):
+    """Four panels, each with its own axes (never a dual axis): event-level F1, strict "pager" F1,
+    point-adjusted F1 and NAB's official score (with the pager cooldown). Grey bars are 200 random detectors;
+    coloured lines are the real detectors."""
+    fig, axes = plt.subplots(2, 2, figsize=(13, 7.4), facecolor=SURFACE)
+    panels = (
+        ("f1", lambda r: r["test"]["f1"], "Event-level F1", (0, 0.3), "F1 on test streams"),
+        ("strict_f1", lambda r: r["test_strict"]["f1"], "Strict F1 (early warning, 1-day page cooldown)", (0, 0.3),
+         "F1 on test streams"),
+        ("point_adjusted_f1", lambda r: r["test"]["point_adjusted_f1"], "Point-adjusted F1 (common, inflated)",
+         (0, 1), "F1 on test streams"),
+        ("nab_standard_paged", lambda r: r["nab"]["standard_paged"]["test"],
+         "NAB official score, standard profile (with page cooldown)", (0, 40), "NAB score on test streams"),
+    )
+    for ax, (col, get, title, (lo_x, hi_x), xlabel) in zip(axes.flat, panels):
         _style(ax)
-        bins = np.linspace(0, 1 if col == "point_adjusted_f1" else 0.3, 31)
-        ax.hist(band[col], bins=bins, color=MUTED, alpha=0.55, rwidth=0.88, label="random detector, 200 seeds")
+        ax.hist(band[col], bins=np.linspace(lo_x, hi_x, 31), color=MUTED, alpha=0.55, rwidth=0.88,
+                label="random detector, 200 seeds")
         lo, hi = np.quantile(band[col], [0.025, 0.975])
         ax.axvspan(lo, hi, color=MUTED, alpha=0.10, linewidth=0, label="middle 95% of random")
         top = ax.get_ylim()[1]
         for i, (name, color) in enumerate(SERIES.items()):
-            x = results[name][key][metric]
+            x = get(results[name])
             ax.axvline(x, color=color, linewidth=2, label=LABELS[name])
-            ax.text(x, top * (0.95 - 0.11 * i), f" {LABELS[name]} {x:.2f}", color=INK, fontsize=8, va="top")
+            ax.text(x, top * (0.95 - 0.11 * i), f" {LABELS[name]} {x:.2f}" if hi_x <= 1 else f" {LABELS[name]} {x:.1f}",
+                    color=INK, fontsize=8, va="top")
         ax.set_title(title, loc="left", fontsize=10, color=INK)
-        ax.set_xlabel("F1 on test streams", fontsize=8, color=INK_2)
+        ax.set_xlabel(xlabel, fontsize=8, color=INK_2)
         ax.set_ylabel("random seeds", fontsize=8, color=INK_2)
-    handles, labels = axes[0].get_legend_handles_labels()
+    handles, labels = axes.flat[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=len(labels), frameon=False, fontsize=8,
-               labelcolor=INK_2, bbox_to_anchor=(0.5, -0.06))
+               labelcolor=INK_2, bbox_to_anchor=(0.5, -0.03))
     fig.tight_layout()
     _save(fig, "chance_band.png")
     return fig
