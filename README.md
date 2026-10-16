@@ -1,7 +1,7 @@
 # stream-anomaly: does your anomaly detector beat a coin flip?
 
-> **Status: scaffold.** The pipeline runs end to end. The numbers below are a first pass, and the write-up
-> comes later (see TODO.md).
+> **Status: in progress.** Four detectors are benchmarked and the EDA is done. The LSTM autoencoder, stricter
+> scoring and the write-up are next (see TODO.md).
 
 ## The question
 
@@ -40,15 +40,32 @@ detectors. This project asks two plain questions:
 | Isolation Forest | 0.11 | 0.06 | 0.59 | 770 | 0.53 |
 | Random Cut Forest | **0.24** | **0.20** | 0.30 | **96** | 0.49 |
 
-What this shows so far:
-- **Random Cut Forest is the only detector that clearly beats random alarms.** Its F1 more than doubles
-  (0.24 vs 0.10), and it raises a quarter as many false alarms. The rolling z-score and Isolation Forest are
-  no better than chance on this scoring.
-- The popular "point-adjusted" score tells a different story: random comes *first* (0.69) and Random Cut
-  Forest only third (0.49). A scoring rule that rewards chance can hide the one detector that works.
+### Is that better than luck?
 
-Next: why chance does so well, and whether Random Cut Forest's lead holds up per category and under stricter
-scoring.
+To find out, the random detector was rerun with 200 different seeds, each tuned and tested exactly like the
+real detectors. The grey bars below are those 200 runs of pure luck.
+
+![Chance band](reports/figures/chance_band.png)
+
+- **Random Cut Forest beats all 200 random runs** on event-level F1 (0.24 against a random best of 0.17). It
+  is the only detector here with real skill, and most of that skill is fewer false alarms.
+- **The rolling z-score and Isolation Forest land at the median of luck** (about half of the random runs do
+  as well).
+- **The popular point-adjusted score can't tell anything apart.** Random runs span 0.04 to 0.78 on it, and
+  every real detector, including Random Cut Forest, sits inside that range.
+
+### Why luck does so well here (from the [EDA notebook](notebooks/eda.ipynb))
+
+- **The incident windows are wide.** They cover about 11% of every stream, and a typical one is about 240
+  readings long. An alarm on just 0.24% of readings has a coin-flip chance of landing in a 300-reading
+  window.
+- **Most incidents are the most extreme point in the stream.** In 43 of 52 streams, the highest value, the
+  lowest value or the biggest jump falls inside a window; blind guesses would manage that about 30% of the
+  time. The difficulty is not finding subtle incidents but staying quiet through ordinary noise.
+- **Some labels are questionable.** A few windows have nothing visible in them, and some clear dips have no
+  label. This caps how high any detector can score.
+- **There is no "end-of-stream" bias.** Incidents are spread through the streams (27% in the last quarter;
+  an even spread would give 29%).
 
 ## Run it
 

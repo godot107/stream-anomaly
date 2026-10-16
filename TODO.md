@@ -2,13 +2,16 @@
 
 Scaffold done (2026-10-16): download, four causal detectors, event-level scoring, file-level split, tests.
 
-1. **EDA notebook first** (`notebooks/build_eda.py` → executed `eda.ipynb`): plot each category with its
-   windows; window widths versus file length; how many anomalies a human could spot by eye (the Wu & Keogh
-   "trivial" check); and where the probation period ends.
-2. **Read the first run critically.** Preliminary numbers: random, rolling_z and iforest all score event F1 of
-   about 0.10; RCF scores 0.24 (P 0.20, 96 false alarms, threshold 56). Random has the best point-adjusted F1 (0.69). Work out why. NAB windows are wide (10% of each file
-   split across its anomalies), so one random alarm lands in a window easily. Measure that directly: the
-   chance a random alarm falls in a window, by file.
+1. ~~EDA notebook~~ **done** (notebooks/eda.ipynb).
+   - Windows cover 11% of the scored points, with a median width of 239.
+   - A one-liner (max, min or jump) hits a window in 43 of 52 streams, against 30% by chance.
+   - No run-to-failure bias.
+   - Some labels look wrong (an empty AWS window, unlabelled traffic dips).
+2. ~~Explain random parity~~ **done**.
+   - Random detector over 200 seeds: event F1 0.02 to 0.15 (95% range), best 0.17.
+   - rolling_z and iforest sit at the random median. RCF (0.24) beats all 200 seeds.
+   - Point-adjusted F1 for random spans 0.04 to 0.78, so it separates nothing.
+   - Possible follow-up: a per-file breakdown of where RCF's advantage comes from.
 3. **LSTM autoencoder** (requirements-torch.txt): train on probation windows and score by reconstruction error.
    It must pass the causality test.
 4. **Stricter scoring options:** an early-detection window (only the first half of the window counts), alarm

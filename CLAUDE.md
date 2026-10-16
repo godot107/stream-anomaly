@@ -29,6 +29,10 @@ delete that folder after changing a detector.
   lstm_ae stub.
 - `evaluate.py`: normalization, alarms, event-level counting, point-adjusted contrast, threshold tuning.
 - `split.py`: tune/test split by FILE, stratified by category.
+- `eda.py`: window coverage, the one-liner "trivial anomaly" test, and the 200-seed random chance band.
+- `plots.py`: static figures in the reference dataviz palette (validated), saved to reports/figures.
+- `notebooks/build_eda.py` builds `eda.ipynb`. Execute it with
+  `PYTHONPATH=$PWD/src jupyter nbconvert --to notebook --execute --inplace notebooks/eda.ipynb`.
 
 ## Key decisions
 
@@ -43,5 +47,7 @@ delete that folder after changing a detector.
   means the alarm came early. Point-adjusted F1 is reported only to show how much it inflates scores; the
   random detector is the yardstick.
 - RCF is rrcf (pure Python, ~9 ms/point with 40 trees). Shingle size 8, tree size 256.
+- **A detector has skill only if it beats the random chance band** (200 seeds, each tuned and tested like a
+  real detector), not one random draw.
 - Seeds: detectors SEED=0; split SEED=0; rrcf seeds the global numpy RNG.
 - Docs follow the general-audience rule: plain-language README/blog plus an executed walkthrough notebook.
