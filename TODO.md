@@ -27,8 +27,13 @@ Scaffold done (2026-10-16): download, four causal detectors, event-level scoring
 5. ~~Per-category results~~ **done** (in the notebook). Too noisy to rank (4 to 21 test windows per
    category), and rankings flip between scoring rules.
    - On the no-anomaly streams, random raises 33 false pages, RCF 1, LSTM 12, rolling_z and iforest 0.
-6. A plain-language README with results, blog.md, and an executed `walkthrough.ipynb` that imports src/.
-7. Optional cloud leg: replay one stream through a modern AWS path (#19's Kinesis Data Analytics *SQL* is
-   being retired, so check the current replacement and its cost first). Tag per shared/TAGGING.md and set up a
+6. ~~Docs~~ **done**:
+   - The README has been rewritten, answer first.
+   - blog.md tells the story, including the burst-merging mistake.
+   - `notebooks/walkthrough.ipynb` walks the machine-temperature stream end to end, then the benchmark.
+   - The blog's images use absolute raw URLs (godot107/stream-anomaly, branch main), so they load on Medium
+     only once the repo is pushed and public.
+7. Optional cloud leg: replay one stream through a modern AWS path (#19's Kinesis Data Analytics *SQL* ended
+   2026-01-27; AWS points to Managed Service for Apache Flink, so check its cost first). Tag per shared/TAGGING.md and set up a
    cloudburn scan.
 8. Before going public, add NAB's citation and license (MIT at the pinned commit).

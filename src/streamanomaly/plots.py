@@ -89,3 +89,51 @@ def chance_band(band: pd.DataFrame, results: dict):
     fig.tight_layout()
     _save(fig, "chance_band.png")
     return fig
+
+
+def detector_trace(name: str, results: dict, strict: bool = True):
+    """One stream end to end: the raw values (top), then each detector's normalized score on a log scale with
+    its tuned threshold (dashed) and the pages it would send (dots). Shading as in category_gallery."""
+    from .evaluate import alarms, normalize, pages
+    from .detectors import DETECTORS
+    from .scores import scores_for
+
+    s = data.load_series(name)
+    t = s.frame["timestamp"]
+    dets = list(SERIES)
+    fig, axes = plt.subplots(len(dets) + 1, 1, figsize=(10, 1.6 * (len(dets) + 1)), sharex=True,
+                             facecolor=SURFACE)
+
+    def shade(ax):
+        ax.axvspan(t.iloc[0], t.iloc[s.probation], color=PROBATION, linewidth=0)
+        for a, b in s.windows:
+            ax.axvspan(a, b, color=WINDOW, alpha=0.22, linewidth=0)
+
+    _style(axes[0])
+    shade(axes[0])
+    axes[0].plot(t, s.values, color=INK_2, linewidth=0.8)
+    for lab in s.labels:
+        axes[0].axvline(lab, color=INK, linewidth=0.8, linestyle=":")
+    axes[0].set_title(f"{name.split('/')[1]}  ·  grey = warm-up, orange = labelled window, dotted = labelled instant",
+                      loc="left", fontsize=9, color=INK)
+    key = "strict_threshold" if strict else "threshold"
+    for ax, det_name in zip(axes[1:], dets):
+        _style(ax)
+        shade(ax)
+        norm = normalize(scores_for(DETECTORS[det_name](), s), s.probation)
+        th = results[det_name][key]
+        shown = np.clip(norm, 0.1, None)
+        ax.plot(t, shown, color=SERIES[det_name], linewidth=0.8)
+        ax.set_yscale("log")
+        ax.axhline(th, color=INK, linewidth=1, linestyle="--")
+        p = alarms(norm, th, s.probation)
+        p = pages(p) if strict else p
+        idx = np.flatnonzero(p)
+        ax.scatter(t.iloc[idx], np.full(len(idx), shown.max() * 1.5), s=18, color=SERIES[det_name],
+                   edgecolor=SURFACE, linewidth=1.5, zorder=3, clip_on=False)
+        ax.set_title(f"{LABELS[det_name]}: score, threshold {th:.0f} (dashed), "
+                     f"{len(idx)} {'pages' if strict else 'alarm points'} (dots)",
+                     loc="left", fontsize=9, color=INK)
+    fig.tight_layout()
+    _save(fig, "detector_trace.png")
+    return fig

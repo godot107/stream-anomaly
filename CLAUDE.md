@@ -34,6 +34,8 @@ delete that folder after changing a detector.
 - `split.py`: tune/test split by FILE, stratified by category.
 - `eda.py`: window coverage, the one-liner "trivial anomaly" test, and the 200-seed random chance band.
 - `plots.py`: static figures in the reference dataviz palette (validated), saved to reports/figures.
+- `notebooks/build_walkthrough.py` builds `walkthrough.ipynb`, which reads random_band.csv (written by eda), so run
+  eda first.
 - `notebooks/build_eda.py` builds `eda.ipynb`. Execute it with
   `PYTHONPATH=$PWD/src jupyter nbconvert --to notebook --execute --inplace notebooks/eda.ipynb`.
 
@@ -57,3 +59,4 @@ delete that folder after changing a detector.
   real detector), not one random draw.
 - Seeds: detectors SEED=0; split SEED=0; rrcf seeds the global numpy RNG.
 - Docs follow the general-audience rule: plain-language README/blog plus an executed walkthrough notebook.
+  Blog images use absolute raw.githubusercontent URLs (for Medium).
